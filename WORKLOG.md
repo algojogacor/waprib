@@ -357,4 +357,16 @@ Chronological engineering log recording completed milestones, architectural deci
     - Combined active total: `164.33–171.25 MB` RSS (`180.17–183.10 MB` prior), dropping back to `~90–94 MB` RSS standalone once MCP idle timeout triggers (`0.96 s` verified with `800 ms` test override).
   - Real WA group sync verified (`waprib_get_group_info(refresh_from_wa=true)` `13` participants -> immediate `refresh_from_wa=false` returned `13` persisted participants from SQLite); `10/10` MCP tool calls recorded `OK` in `tool_audit_logs` via IPC.
 
+## [2026-11-30] `forfh` Process Cleanup & Real-World Personal DM E2E Verification
+
+- **`forfh` VM Headroom & Process Hygiene (`free -m`):**
+  - Terminated persistent Antigravity Hub `language_server` + `sidecar_sdk` + `agy-keeper` watchdog (confirmed zero systemd/cron/PM2 autostart) and orphaned `show-qr.cjs`, raising VM physical RAM available from `185 MiB` (`172 MiB` initial audit) to **`364 MiB` available** (`528 MiB` used, `898 MiB` swap used).
+  - Migrated active media service cleanly under PM2 ownership (patched PM2 fork detection using `process.env.pm_exec_path`, restarted PM2 process, verified listening on loopback port + `/health` `ok` + zero errors in consumer bot logs). Left active VPN systemd API intact.
+- **Real-World DM E2E Test (`waprib_check_whatsapp_number` -> full two-step write suite -> delete):**
+  - Verified recipient registration via `waprib_check_whatsapp_number` (`388 ms`, `exists=true`), profile fetch (`560 ms`), and contact lookup (`11 ms`).
+  - Executed `10/10` two-step actions (`PREPARED: 10`, `EXECUTED: 10`, `27/27` `tool_audit_logs` OK, `0` errors): `send_presence` composing/paused (`6 ms`/`4 ms`), `send_text` (`895 ms`), `edit_message` (`9 ms`, `isEdited=true`), `send_text` reply/quote + `typing_delay_ms: 800` (`819 ms`, `replyToKey` verified), `send_reaction` `✅` (`11 ms`), `send_media` PNG (`834 ms`, `hasMedia=true`), and `delete_message` x3 (`6–9 ms`, `isDeleted=true`).
+  - Verified Bug Fix #1 live in SQLite `message_reactions`: `fromMe` reaction stored the owner's self PN JID in `reactor_jid` and resolved cleanly to the owner's display label instead of the DM peer or group JID.
+  - Observed RAM with `node --max-old-space-size=110` + `--max-old-space-size=64` across full write suite: daemon `93.17 MB` idle (`127.37 MB` startup peak) -> `106.80 MB` RSS final; MCP `75.23 MB` connect -> `63.34–65.50 MB` RSS active (`37.48–38.71 MB` private); combined active total `160.02–172.30 MB` RSS.
+  - `.env` reverted to `WAPRIB_MCP_MODE=draft_only`; local daemon stopped.
+
 
