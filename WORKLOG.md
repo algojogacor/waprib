@@ -62,4 +62,20 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 2 files, 6/6 tests passed (`tests/config.test.ts`, `tests/db.test.ts`)
 
+---
+
+## [2026-11-30] Milestone 3: WhatsApp Seam Contracts & Baileys v7 Connection Lifecycle
+
+### Completed
+- Defined decoupled boundary interfaces in `src/whatsapp/types.ts` (`NormalizedMessage`, `NormalizedContact`, `NormalizedChat`, `NormalizedGroup`, `NormalizedReaction`, `NormalizedCallEvent`, `NormalizedStatusUpdate`, `MediaDownloader`, `WhatsAppEventSource`) so `src/gatherer/` never depends on Baileys internals.
+- Implemented `src/whatsapp/connection.ts` using `@whiskeysockets/baileys@7.0.0-rc14`, calling `fetchLatestBaileysVersion()`, `makeCacheableSignalKeyStore`, `markOnlineOnConnect: false`, `emitOwnEvents: true`, isolated `auth_state/`, QR + pairing code support, exponential backoff reconnect, and 401 `loggedOut` halt.
+- Implemented `buildHistorySyncPredicate(fullHistory)` preserving initial LID-PN bootstrap while rejecting `FULL`/`RECENT`/`ON_DEMAND`/`INITIAL_STATUS_V3` in Live-Only mode.
+- Added isolated `tests/whatsapp-connection.test.ts`.
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 3 files, 8/8 tests passed
+
+
 
