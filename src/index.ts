@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pino, type Logger } from 'pino';
 import qrcode from 'qrcode-terminal';
 import type { Client } from '@libsql/client';
@@ -238,11 +240,28 @@ export async function createPassiveGathererApp(
   };
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  (process.argv[1]!.endsWith('index.ts') || process.argv[1]!.endsWith('index.js'));
+function normalizeComparablePath(p: string): string {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
 
-if (isMain) {
+export function isMainEntrypoint(
+  argv1: string | undefined = process.argv[1],
+  pmExecPath: string | undefined = process.env.pm_exec_path,
+  moduleUrl: string = import.meta.url
+): boolean {
+  const selfPath = normalizeComparablePath(fileURLToPath(moduleUrl));
+  if (argv1 && normalizeComparablePath(argv1) === selfPath) {
+    return true;
+  }
+  return Boolean(pmExecPath && normalizeComparablePath(pmExecPath) === selfPath);
+}
+
+if (isMainEntrypoint()) {
   loadDotEnv();
   const config = parseConfig();
   createPassiveGathererApp(config)

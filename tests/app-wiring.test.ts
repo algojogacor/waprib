@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { AuthenticationState, UserFacingSocketConfig, WASocket } from '@whiskeysockets/baileys';
+import { pathToFileURL } from 'node:url';
 import { parseConfig } from '../src/config.js';
-import { createPassiveGathererApp } from '../src/index.js';
+import { createPassiveGathererApp, isMainEntrypoint } from '../src/index.js';
 
 describe('PassiveGathererApp integration wiring', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -142,5 +143,21 @@ describe('PassiveGathererApp integration wiring', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(readMessages).not.toHaveBeenCalled();
     expect(sendPresenceUpdate).not.toHaveBeenCalled();
+  });
+
+  it('detects both direct execution and PM2 fork pm_exec_path as main entrypoint', () => {
+    const entryFile = path.resolve('dist/index.js');
+    const moduleUrl = pathToFileURL(entryFile).href;
+    expect(isMainEntrypoint(entryFile, undefined, moduleUrl)).toBe(true);
+    expect(
+      isMainEntrypoint(
+        '/usr/local/lib/node_modules/pm2/lib/ProcessContainerFork.js',
+        entryFile,
+        moduleUrl
+      )
+    ).toBe(true);
+    expect(
+      isMainEntrypoint('/tmp/other-script.js', '/tmp/another-app.js', moduleUrl)
+    ).toBe(false);
   });
 });
