@@ -106,6 +106,21 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 5 files, 15/15 tests passed
 
+---
+
+## [2026-11-30] Milestone 6: Raw Media Storage & Ephemeral Status Buffer
+
+### Completed
+- Implemented `src/gatherer/media-storage.ts` (`RawMediaStorage`) writing raw binary attachments atomically via temp file + rename to `data/media/YYYY-MM/<asset_id>.<ext>`, computing SHA-256 without any OCR/PDF/STT extraction.
+- Implemented `src/gatherer/status-buffer.ts` (`EphemeralStatusBuffer`) storing `status@broadcast` items strictly in memory with 24h TTL and bounded capacity (zero SQLite/disk persistence).
+- Added isolated `tests/media-storage-status.test.ts` (2 tests).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 6 files, 17/17 tests passed
+
+
 
 
 
