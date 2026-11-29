@@ -120,6 +120,21 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 6 files, 17/17 tests passed
 
+---
+
+## [2026-11-30] Milestone 7: Idempotent Gatherer Store & Queue Persistence
+
+### Completed
+- Implemented `src/gatherer/store.ts` (`GathererStore`) consuming domain types from `src/whatsapp/types.ts` with zero Baileys or filesystem imports.
+- Supports transactional `saveMessage` & `saveHistoryBatch`, composite `UNIQUE(chat_jid, provider_message_key)` deduplication, automatic `PENDING_DOWNLOAD`/`SKIPPED_TOO_LARGE` media queueing (`LIVE` priority 10, `HISTORY_SYNC` priority 0), atomic `claimNextMediaBatch`, stale `DOWNLOADING` crash recovery, edits, soft-deletes, reactions, calls, and `runtime_flags` (`accelerate_until`).
+- Added isolated `tests/store.test.ts` (2 tests).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 7 files, 19/19 tests passed
+
+
 
 
 
