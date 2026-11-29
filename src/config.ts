@@ -1,6 +1,15 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+
+function defaultIpcSocketPath(cwd: string = process.cwd()): string {
+  if (process.platform === 'win32') {
+    const hash = createHash('sha256').update(path.resolve(cwd)).digest('hex').slice(0, 12);
+    return `\\\\.\\pipe\\waprib-ipc-${hash}`;
+  }
+  return 'data/waprib.sock';
+}
 
 const strictBool = (defaultValue: boolean) =>
   z
@@ -95,6 +104,25 @@ export const AppConfigSchema = z
       normal: throttleProfileSchema,
       accelerate: throttleProfileSchema,
     }),
+    mcp: z.object({
+      mode: z.enum(['read_only', 'draft_only', 'full']).default('draft_only'),
+      stageInlineMaxBytes: z.coerce
+        .number()
+        .int()
+        .min(64 * 1024)
+        .max(10 * 1024 * 1024)
+        .default(3 * 1024 * 1024),
+      stageDir: z.string().min(1).default('data/staged'),
+      outboundMediaDir: z.string().min(1).default('data/outbound'),
+    }),
+    ipc: z.object({
+      socketPath: z.string().min(1).default(defaultIpcSocketPath()),
+    }),
+    actions: z.object({
+      confirmTtlSeconds: z.coerce.number().int().min(30).max(3600).default(300),
+      minCooldownMs: z.coerce.number().int().min(250).max(60000).default(1500),
+      maxPerMinute: z.coerce.number().int().min(1).max(120).default(20),
+    }),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.waPairingMode === 'pairing_code' && cfg.waPairingPhone.length < 8) {
@@ -177,6 +205,20 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         minBatchDelayMs: env.QUEUE_ACCEL_MIN_BATCH_DELAY_MS || 5000,
         maxBatchDelayMs: env.QUEUE_ACCEL_MAX_BATCH_DELAY_MS || 15000,
       },
+    },
+    mcp: {
+      mode: env.WAPRIB_MCP_MODE || undefined,
+      stageInlineMaxBytes: env.WA_STAGE_INLINE_MAX_BYTES || undefined,
+      stageDir: env.WA_STAGE_DIR || undefined,
+      outboundMediaDir: env.WAPRIB_OUTBOUND_MEDIA_DIR || undefined,
+    },
+    ipc: {
+      socketPath: env.WA_IPC_SOCKET_PATH || undefined,
+    },
+    actions: {
+      confirmTtlSeconds: env.WA_ACTION_CONFIRM_TTL_SECONDS || undefined,
+      minCooldownMs: env.WA_ACTION_MIN_COOLDOWN_MS || undefined,
+      maxPerMinute: env.WA_ACTION_MAX_PER_MINUTE || undefined,
     },
   });
 }

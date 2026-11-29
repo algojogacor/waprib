@@ -20,6 +20,10 @@ describe('parseConfig', () => {
     });
     expect(cfg.queue.accelerate.minFileDelayMs).toBeGreaterThan(0);
     expect(cfg.queue.accelerate.minBatchDelayMs).toBeGreaterThan(0);
+    expect(cfg.mcp.mode).toBe('draft_only');
+    expect(cfg.mcp.stageInlineMaxBytes).toBe(3 * 1024 * 1024);
+    expect(cfg.actions.minCooldownMs).toBe(1500);
+    expect(cfg.actions.maxPerMinute).toBe(20);
   });
 
   it('treats string "false" accurately instead of JS truthiness', () => {

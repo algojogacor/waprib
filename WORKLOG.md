@@ -269,3 +269,10 @@ Chronological engineering log recording completed milestones, architectural deci
 - Implemented `ReadRepository` for read-only MCP queries and ActionGate lookups: disambiguated `resolveContact` (saved name ranking + Indonesian `08xx` <-> `628xx` + `@lid` resolution), paginated `listChats`, chronological `readMessages` enriched with quote/edit/delete/reactions/media metadata, `searchMessages`, `getMediaAsset`, `getGroupInfo`, and `getChatLastMessages`.
 - Used indexed batch `IN (...)` lookups for contact & reaction resolution rather than `OR` multi-table joins.
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (13 files, 32/32 tests passing).
+
+## [2026-11-30] Phase 2 Module 4: Two-Step `ActionGate`, Path Sandbox, Rate Limiter & `ActionService`
+
+- Extended `src/config.ts` with `mcp` (`WAPRIB_MCP_MODE`, 3 MB `stageInlineMaxBytes`, `stageDir`, `outboundMediaDir`), `ipc` (`WA_IPC_SOCKET_PATH` UDS/Windows named pipe), and `actions` (`confirmTtlSeconds`, `minCooldownMs`, `maxPerMinute`).
+- Implemented `src/actions/rate-limiter.ts` (`ActionRateLimiter`), `src/actions/path-sandbox.ts` (`resolveSafeOutboundPath`), `src/actions/schemas.ts`, `src/actions/gate.ts` (`ActionGate`), and `src/actions/service.ts` (`ActionService`).
+- Enforced strict Two-Step Confirmation (`prepare -> confirm` with `timingSafeEqual` token hash, immutable payload SHA-256, `read_only` / `draft_only` / `full` kill switch, pre-execution path re-verification, non-burning rate-limit handling, and atomic status media download to `data/staged/status/`).
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (14 files, 35/35 tests passing); zero Baileys/MCP/handler imports inside `src/actions/`.
