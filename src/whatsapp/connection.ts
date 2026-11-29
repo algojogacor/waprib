@@ -5,6 +5,7 @@ import NodeCache from '@cacheable/node-cache';
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  jidNormalizedUser,
   makeCacheableSignalKeyStore,
   proto,
   useMultiFileAuthState,
@@ -145,6 +146,16 @@ export class WhatsAppConnection extends EventEmitter implements WhatsAppEventSou
 
   public getSocket(): WASocket | null {
     return this.sock;
+  }
+
+  public getSelfJid(): string | null {
+    const rawId = this.sock?.user?.id ?? this.sock?.authState?.creds?.me?.id;
+    if (!rawId) return null;
+    try {
+      return jidNormalizedUser(rawId);
+    } catch {
+      return rawId;
+    }
   }
 
   public async connect(): Promise<WASocket> {

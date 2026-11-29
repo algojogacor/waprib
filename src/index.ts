@@ -85,7 +85,9 @@ export async function createPassiveGathererApp(
     ...overrides.connectionConfig,
   });
 
-  const normalizer = createWhatsAppNormalizer();
+  const normalizer = createWhatsAppNormalizer({
+    getSelfJid: () => connection.getSelfJid(),
+  });
   const downloader = new BaileysMediaDownloader({
     getSocket: () => connection.getSocket(),
     defaultTimeoutMs: config.media.downloadTimeoutMs,

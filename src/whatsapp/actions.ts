@@ -297,11 +297,19 @@ export class BaileysActions implements WhatsAppActionPort {
       announceOnly: Boolean(meta.announce),
       lockedSettings: Boolean(meta.restrict),
       ephemeralDuration: meta.ephemeralDuration ?? null,
-      participants: meta.participants.map((p) => ({
-        participant_jid: jidNormalizedUser(p.id),
-        participant_alt_jid: p.phoneNumber ? jidNormalizedUser(p.phoneNumber) : null,
-        role: mapAdminRole(p.admin),
-      })),
+      participants: meta.participants.map((p) => {
+        const participantJid = jidNormalizedUser(p.id);
+        const rawAlt = p.phoneNumber ?? p.lid;
+        const altNormalized = rawAlt ? jidNormalizedUser(rawAlt) : null;
+        return {
+          participant_jid: participantJid,
+          participant_alt_jid:
+            altNormalized && altNormalized !== participantJid ? altNormalized : null,
+          role: mapAdminRole(
+            p.admin ?? (p.isSuperAdmin ? 'superadmin' : p.isAdmin ? 'admin' : null)
+          ),
+        };
+      }),
     };
   }
 

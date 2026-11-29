@@ -165,4 +165,51 @@ describe('ReadRepository (Phase 2 context & contact resolution)', () => {
       role: 'ADMIN',
     });
   });
+
+  it('persists live group metadata, group_participants, and LID-PN mappings without clobbering saved names', async () => {
+    const { store, readRepo } = await setupRepos();
+    await store.upsertContact({
+      jid: '628111111111@s.whatsapp.net',
+      lid: '1001@lid',
+      phone_jid: '628111111111@s.whatsapp.net',
+      saved_name: 'Budi Kantor',
+      push_name: null,
+      verified_name: null,
+    });
+
+    await store.upsertLiveGroupMetadata({
+      groupJid: '120363999@g.us',
+      subject: 'Grup Live Tes',
+      description: 'Deskripsi live',
+      ownerJid: '628111111111@s.whatsapp.net',
+      announceOnly: false,
+      lockedSettings: false,
+      ephemeralDuration: 86400,
+      participants: [
+        {
+          participant_jid: '1001@lid',
+          participant_alt_jid: '628111111111@s.whatsapp.net',
+          role: 'SUPERADMIN',
+        },
+        {
+          participant_jid: '628222222222@s.whatsapp.net',
+          participant_alt_jid: '2002@lid',
+          role: 'MEMBER',
+        },
+      ],
+    });
+
+    const stored = await readRepo.getGroupInfo('120363999@g.us');
+    expect(stored?.subject).toBe('Grup Live Tes');
+    expect(stored?.description).toBe('Deskripsi live');
+    expect(stored?.participants).toHaveLength(2);
+    expect(stored?.participants[0]).toMatchObject({
+      participantJid: '1001@lid',
+      displayName: 'Budi Kantor',
+      role: 'SUPERADMIN',
+    });
+
+    const mapped = await readRepo.resolveContact({ query: '2002@lid' });
+    expect(mapped[0]?.phoneJid).toBe('628222222222@s.whatsapp.net');
+  });
 });

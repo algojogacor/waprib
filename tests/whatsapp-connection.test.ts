@@ -52,6 +52,7 @@ describe('WhatsAppConnection (Baileys v7 passive lifecycle)', () => {
         capturedConfigs.push(cfg);
         return {
           ev,
+          user: { id: '628111111111:4@s.whatsapp.net', name: 'Tester' },
           authState: cfg.auth,
           end: vi.fn(),
           requestPairingCode: vi.fn(async () => 'ABCD-1234'),
@@ -60,6 +61,7 @@ describe('WhatsAppConnection (Baileys v7 passive lifecycle)', () => {
     });
 
     await conn.connect();
+    expect(conn.getSelfJid()).toBe('628111111111@s.whatsapp.net');
 
     expect(capturedConfigs).toHaveLength(1);
     const cfg = capturedConfigs[0]!;

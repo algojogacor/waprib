@@ -12,6 +12,7 @@ import type {
   NormalizedMessageDelete,
   NormalizedMessageEdit,
   NormalizedReaction,
+  WhatsAppGroupMetadataInfo,
 } from '../whatsapp/types.js';
 
 export interface SaveMessageLimits {
@@ -204,6 +205,20 @@ export class GathererStore {
                     updated_at = excluded.updated_at`,
             args: [group.group_jid, p.participant_jid, p.participant_alt_jid, p.role, now],
           });
+          if (p.participant_jid.endsWith('@lid') && p.participant_alt_jid?.endsWith('@s.whatsapp.net')) {
+            await this.upsertLidPnMapping(
+              { lid: p.participant_jid, pn: p.participant_alt_jid },
+              tx
+            );
+          } else if (
+            p.participant_jid.endsWith('@s.whatsapp.net') &&
+            p.participant_alt_jid?.endsWith('@lid')
+          ) {
+            await this.upsertLidPnMapping(
+              { lid: p.participant_alt_jid, pn: p.participant_jid },
+              tx
+            );
+          }
         }
       }
       await tx.commit();
@@ -211,6 +226,28 @@ export class GathererStore {
       await tx.rollback().catch(() => undefined);
       throw err;
     }
+  }
+
+  /**
+   * Persists live WhatsApp `groupMetadata` fetches (`refresh_from_wa=true`) into
+   * `chats`, `group_participants`, and LID-PN contact mappings.
+   */
+  public async upsertLiveGroupMetadata(meta: WhatsAppGroupMetadataInfo): Promise<void> {
+    await this.upsertGroup({
+      group_jid: meta.groupJid,
+      subject: meta.subject,
+      description: meta.description,
+      ephemeral_expiration: meta.ephemeralDuration,
+      participants: meta.participants,
+      raw_metadata_json: JSON.stringify({
+        id: meta.groupJid,
+        subject: meta.subject,
+        owner: meta.ownerJid,
+        announceOnly: meta.announceOnly,
+        lockedSettings: meta.lockedSettings,
+        size: meta.participants.length,
+      }),
+    });
   }
 
   public async applyGroupParticipantDelta(delta: NormalizedGroupParticipantDelta): Promise<void> {

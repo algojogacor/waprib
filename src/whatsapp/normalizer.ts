@@ -44,7 +44,8 @@ export interface WhatsAppNormalizer {
   normalizeUpsert(
     rawMsg: unknown,
     source: MessageSourceMode,
-    receivedAt?: Date
+    receivedAt?: Date,
+    selfJid?: string | null
   ): NormalizedUpsertItem | null;
   normalizeContact(rawContact: unknown): NormalizedContact | null;
   normalizeChat(rawChat: unknown): NormalizedChat | null;
@@ -52,8 +53,16 @@ export interface WhatsAppNormalizer {
   normalizeGroupParticipantUpdate(rawUpdate: unknown): NormalizedGroupParticipantDelta | null;
   normalizeMessageUpdate(rawUpdate: unknown, now?: Date): NormalizedMessageEdit | null;
   normalizeMessageDelete(rawDelete: unknown, now?: Date): NormalizedMessageDelete[];
-  normalizeReactionEvent(rawReaction: unknown, now?: Date): NormalizedReaction | null;
+  normalizeReactionEvent(
+    rawReaction: unknown,
+    now?: Date,
+    selfJid?: string | null
+  ): NormalizedReaction | null;
   normalizeCallEvent(rawCall: unknown): NormalizedCallEvent | null;
+}
+
+export interface WhatsAppNormalizerOptions {
+  getSelfJid?: () => string | null;
 }
 
 export function classifyChatType(jid: string): ChatType {
@@ -351,10 +360,45 @@ function extractQuotedText(quoted?: proto.IMessage | null): string | null {
   return payload.textBody || payload.caption;
 }
 
+function isNonUserReactorJid(jid: string): boolean {
+  return jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
+}
+
+function resolveReactorJid(params: {
+  reactionSenderKey?: WAMessageKey | null;
+  reactionSenderParticipant?: string | null;
+  fallbackTargetKey?: WAMessageKey | null;
+  selfJid?: string | null;
+}): string {
+  const actorKey = params.reactionSenderKey ?? params.fallbackTargetKey;
+  const explicitParticipant = params.reactionSenderKey
+    ? params.reactionSenderKey.participant || params.reactionSenderParticipant
+    : params.fallbackTargetKey?.participant || params.reactionSenderParticipant;
+
+  if (explicitParticipant) {
+    const normalized = safeJid(explicitParticipant) || explicitParticipant;
+    if (!isNonUserReactorJid(normalized)) {
+      return normalized;
+    }
+  }
+  if (actorKey?.fromMe) {
+    return safeJid(params.selfJid) || 'me';
+  }
+  const remote = actorKey?.remoteJid;
+  if (remote) {
+    const normalized = safeJid(remote) || remote;
+    if (!isNonUserReactorJid(normalized)) {
+      return normalized;
+    }
+  }
+  return 'unknown';
+}
+
 export function normalizeUpsert(
   rawMsg: unknown,
   source: MessageSourceMode,
-  receivedAt: Date = new Date()
+  receivedAt: Date = new Date(),
+  selfJid?: string | null
 ): NormalizedUpsertItem | null {
   const msg = rawMsg as WAMessage | null | undefined;
   if (!msg?.key?.remoteJid || !msg.key.id) {
@@ -371,7 +415,14 @@ export function normalizeUpsert(
 
   const key = msg.key as WAMessageKey;
   const isFromMe = Boolean(key.fromMe);
-  const rawSender = key.participant || key.remoteJid || '';
+  const outerParticipant = (msg as { participant?: string | null }).participant ?? null;
+  const isGroupChat = classifyChatType(chatJid) === 'GROUP';
+  const rawSender =
+    key.participant ||
+    outerParticipant ||
+    (isFromMe && isGroupChat ? safeJid(selfJid) || 'me' : undefined) ||
+    key.remoteJid ||
+    '';
   const senderJid = safeJid(rawSender) || rawSender;
   const senderAltJid = safeJid(key.participant ? key.participantAlt : key.remoteJidAlt);
   const messageTimestamp = parseBaileysTimestamp(msg.messageTimestamp, receivedAt);
@@ -461,12 +512,17 @@ export function normalizeUpsert(
   if (unwrapped.reactionMessage?.key?.id) {
     const r = unwrapped.reactionMessage;
     const targetChat = safeJid(r.key!.remoteJid) || chatJid;
+    const reactorJid = resolveReactorJid({
+      reactionSenderKey: key,
+      reactionSenderParticipant: outerParticipant,
+      selfJid,
+    });
     return {
       kind: 'reaction',
       reaction: {
         chat_jid: targetChat,
         message_key: r.key!.id!,
-        reactor_jid: senderJid,
+        reactor_jid: reactorJid,
         emoji: r.text ? r.text : null,
         reacted_at: toLongNumber(r.senderTimestampMs)
           ? new Date(toLongNumber(r.senderTimestampMs)!).toISOString()
@@ -692,13 +748,16 @@ export function normalizeMessageDelete(
 
 export function normalizeReactionEvent(
   rawReaction: unknown,
-  now: Date = new Date()
+  now: Date = new Date(),
+  selfJid?: string | null
 ): NormalizedReaction | null {
   const item = rawReaction as { key?: WAMessageKey; reaction?: proto.IReaction } | null | undefined;
   if (!item?.key?.id || !item.key.remoteJid || !item.reaction) return null;
-  const reactorJid =
-    safeJid(item.reaction.key?.participant || item.reaction.key?.remoteJid || item.key.participant || item.key.remoteJid) ||
-    'unknown';
+  const reactorJid = resolveReactorJid({
+    reactionSenderKey: item.reaction.key,
+    fallbackTargetKey: item.key,
+    selfJid,
+  });
   return {
     chat_jid: safeJid(item.key.remoteJid) || item.key.remoteJid,
     message_key: item.key.id,
@@ -725,16 +784,19 @@ export function normalizeCallEvent(rawCall: unknown): NormalizedCallEvent | null
   };
 }
 
-export function createWhatsAppNormalizer(): WhatsAppNormalizer {
+export function createWhatsAppNormalizer(options: WhatsAppNormalizerOptions = {}): WhatsAppNormalizer {
+  const getSelfJid = options.getSelfJid;
   return {
-    normalizeUpsert,
+    normalizeUpsert: (rawMsg, source, receivedAt, selfJidOverride) =>
+      normalizeUpsert(rawMsg, source, receivedAt, selfJidOverride ?? getSelfJid?.()),
     normalizeContact,
     normalizeChat,
     normalizeGroup,
     normalizeGroupParticipantUpdate,
     normalizeMessageUpdate,
     normalizeMessageDelete,
-    normalizeReactionEvent,
+    normalizeReactionEvent: (rawReaction, now, selfJidOverride) =>
+      normalizeReactionEvent(rawReaction, now, selfJidOverride ?? getSelfJid?.()),
     normalizeCallEvent,
   };
 }

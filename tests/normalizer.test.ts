@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { BufferJSON, proto } from '@whiskeysockets/baileys';
 import {
+  createWhatsAppNormalizer,
   normalizeCallEvent,
   normalizeGroup,
   normalizeMessageDelete,
+  normalizeReactionEvent,
   normalizeUpsert,
 } from '../src/whatsapp/normalizer.js';
 
@@ -188,5 +190,113 @@ describe('WhatsApp v7 normalizer', () => {
     });
     expect(call?.is_video).toBe(true);
     expect(call?.status).toBe('offer');
+  });
+
+  it('resolves fromMe group reactions and messages.reaction to selfJid instead of group JID or target author', () => {
+    const normalizer = createWhatsAppNormalizer({
+      getSelfJid: () => '628111111111@s.whatsapp.net',
+    });
+
+    // Case 1: Baileys emitOwnEvents inline reactionMessage (key.participant absent, msg.participant present)
+    const ownWithOuterParticipant = normalizer.normalizeUpsert(
+      {
+        key: { remoteJid: '120363000000000111@g.us', fromMe: true, id: 'REACT-MSG-1' },
+        participant: '628111111111:12@s.whatsapp.net',
+        messageTimestamp: 1732900050,
+        message: {
+          reactionMessage: {
+            key: {
+              remoteJid: '120363000000000111@g.us',
+              fromMe: false,
+              participant: '628999999999@s.whatsapp.net',
+              id: 'TARGET-MSG-1',
+            },
+            text: '✅',
+          },
+        },
+      },
+      'LIVE'
+    );
+    expect(ownWithOuterParticipant?.kind).toBe('reaction');
+    if (ownWithOuterParticipant?.kind === 'reaction') {
+      expect(ownWithOuterParticipant.reaction.reactor_jid).toBe('628111111111@s.whatsapp.net');
+      expect(ownWithOuterParticipant.reaction.chat_jid).toBe('120363000000000111@g.us');
+      expect(ownWithOuterParticipant.reaction.message_key).toBe('TARGET-MSG-1');
+    }
+
+    // Case 2: fromMe group reaction where both key.participant and msg.participant are absent
+    const ownFallbackToSelf = normalizer.normalizeUpsert(
+      {
+        key: { remoteJid: '120363000000000111@g.us', fromMe: true, id: 'REACT-MSG-2' },
+        messageTimestamp: 1732900055,
+        message: {
+          reactionMessage: {
+            key: {
+              remoteJid: '120363000000000111@g.us',
+              fromMe: false,
+              participant: '628999999999@s.whatsapp.net',
+              id: 'TARGET-MSG-2',
+            },
+            text: '🔥',
+          },
+        },
+      },
+      'LIVE'
+    );
+    expect(ownFallbackToSelf?.kind).toBe('reaction');
+    if (ownFallbackToSelf?.kind === 'reaction') {
+      expect(ownFallbackToSelf.reaction.reactor_jid).toBe('628111111111@s.whatsapp.net');
+    }
+
+    // Case 3: messages.reaction where reaction.key is fromMe=true without participant & target key belongs to peer
+    const reactionEvent = normalizer.normalizeReactionEvent({
+      key: {
+        remoteJid: '120363000000000111@g.us',
+        fromMe: false,
+        participant: '628999999999@s.whatsapp.net',
+        id: 'TARGET-MSG-3',
+      },
+      reaction: {
+        key: { remoteJid: '120363000000000111@g.us', fromMe: true, id: 'REACT-MSG-3' },
+        text: '👍',
+      },
+    });
+    expect(reactionEvent?.reactor_jid).toBe('628111111111@s.whatsapp.net');
+
+    // Case 4: Even without selfJid callback, fromMe group reaction never leaks @g.us
+    const standalone = normalizeReactionEvent({
+      key: { remoteJid: '120363000000000111@g.us', fromMe: false, participant: '628999@s.whatsapp.net', id: 'T4' },
+      reaction: {
+        key: { remoteJid: '120363000000000111@g.us', fromMe: true, id: 'R4' },
+        text: '❤️',
+      },
+    });
+    expect(standalone?.reactor_jid).toBe('me');
+    expect(standalone?.reactor_jid).not.toContain('@g.us');
+
+    // Case 5: Peer reaction in group still resolves to peer participant JID
+    const peerGroupReaction = normalizer.normalizeReactionEvent({
+      key: { remoteJid: '120363000000000111@g.us', fromMe: true, id: 'TARGET-MSG-5' },
+      reaction: {
+        key: {
+          remoteJid: '120363000000000111@g.us',
+          fromMe: false,
+          participant: '555555@lid',
+          id: 'REACT-MSG-5',
+        },
+        text: '👏',
+      },
+    });
+    expect(peerGroupReaction?.reactor_jid).toBe('555555@lid');
+
+    // Case 6: DM fromMe reaction uses selfJid, not peer remoteJid
+    const dmOwnReaction = normalizer.normalizeReactionEvent({
+      key: { remoteJid: '628888888@s.whatsapp.net', fromMe: false, id: 'TARGET-DM-1' },
+      reaction: {
+        key: { remoteJid: '628888888@s.whatsapp.net', fromMe: true, id: 'REACT-DM-1' },
+        text: '✅',
+      },
+    });
+    expect(dmOwnReaction?.reactor_jid).toBe('628111111111@s.whatsapp.net');
   });
 });
