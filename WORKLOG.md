@@ -336,3 +336,25 @@ Chronological engineering log recording completed milestones, architectural deci
   - Confirmed the same `reactor_jid` group-JID fallback on `fromMe` group reactions (`reactors` resolved to group display name instead of self JID).
   - `.env` reverted to `WAPRIB_MCP_MODE=draft_only`; no background daemon left running.
 
+## [2026-11-30] RAM Optimization (Thin-Client MCP + Heap Limits + Idle Timeout) & Two Bug Fixes
+
+- **MCP Thin-Client Refactoring (Zero `@libsql/client` / `src/db/` in MCP process):**
+  - Added typed IPC read & audit routes in `src/ipc/` (`GET /archive/stats`, `POST /read/{resolve-contact,list-chats,messages,search-messages,media-asset,group-info}`, `POST /audit/tool`).
+  - Removed all `createDbClient`, `runMigrations`, `ReadRepository`, `GathererStore`, and `ActionAuditStore` imports from `src/mcp/`, routing read queries, media-asset lookups (`MediaStageService` `assetLookup`), and `tool_audit_logs` strictly over daemon UDS / named pipe IPC (`tests/app-phase2-wiring.test.ts` verified full IPC E2E).
+- **V8 Heap Caps & MCP Idle Auto-Exit:**
+  - Set `--max-old-space-size=110` on daemon (`ecosystem.config.cjs`, `package.json` `start:prod`) and `--max-old-space-size=64` on MCP stdio (`package.json` `mcp`, `mcp:dev`).
+  - Added configurable idle timeout (`WAPRIB_MCP_IDLE_TIMEOUT_MS`, default `300000` ms; `0` disables) in `src/mcp/server.ts` tracking active JSON-RPC messages and in-flight tool calls so forgotten idle MCP sessions exit cleanly without dropping active work.
+  - Updated `PRD.md`, `FRD.md`, `src/config.ts`, and `.env.example`.
+- **Bug Fix — `fromMe` Group Reaction Attribution (`f8f07a5`):**
+  - Added `WhatsAppConnection.getSelfJid()` and shared `resolveReactorJid()` helper in `src/whatsapp/normalizer.ts` checking `msg.participant` and `selfJid` (`'me'` fallback) so `fromMe` group/DM reactions never store `@g.us` or target-message authors as `reactor_jid`.
+- **Bug Fix — `group_participants` Persistence on Live Fetch:**
+  - Normalized participant `lid`/`phoneNumber` fields in `src/whatsapp/actions.ts`, added `GathererStore.upsertLiveGroupMetadata()` (updating `chats`, `group_participants`, and LID-PN contact mappings), and wired `persistGroupMetadata` into IPC `POST /query/group-metadata`.
+- **Post-Optimization Verification & Real Local RAM Re-Measurement (`node --max-old-space-size=110` + `64`, `draft_only`):**
+  - Verification gates: `npx tsc --noEmit`, `npm run build`, `npm run lint`, `npm test` (`17/17` files, `43/43` tests passing), `SEAM_VIOLATIONS=0`, and zero `@libsql/client` / `src/db/` runtime imports in `dist/mcp/`.
+  - Real `Get-Process` RAM benchmark (before vs after):
+    - Daemon `dist/index.js`: `89.50–93.30 MB` RSS (`95.19–98.41 MB` private, peak `121.05 MB` vs `124.53 MB` prior) standalone -> `93.34–94.53 MB` RSS (`98.50–99.88 MB` private) after MCP reads/staging (`109.09 MB` RSS prior, `-14.6 to -15.8 MB` saved).
+    - Thin-client MCP `dist/mcp/server.js`: `74.83–75.06 MB` RSS (`52.67–52.82 MB` private) connected (`87.95 MB` RSS prior, `-13 MB` at connect) -> `76.24–76.72 MB` RSS (`85.97–86.48 MB` private) after tool calls & inline image staging. Breakdown shows Windows `node` base is `43.92 MB` RSS and `@modelcontextprotocol/server@2.4.0` + `zod` + schemas account for `~25 MB`.
+    - Combined active total: `164.33–171.25 MB` RSS (`180.17–183.10 MB` prior), dropping back to `~90–94 MB` RSS standalone once MCP idle timeout triggers (`0.96 s` verified with `800 ms` test override).
+  - Real WA group sync verified (`waprib_get_group_info(refresh_from_wa=true)` `13` participants -> immediate `refresh_from_wa=false` returned `13` persisted participants from SQLite); `10/10` MCP tool calls recorded `OK` in `tool_audit_logs` via IPC.
+
+
