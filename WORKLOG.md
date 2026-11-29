@@ -227,3 +227,11 @@ Chronological engineering log recording completed milestones, architectural deci
    - Implement owner-commanded Baileys action tools (send text/media/quotes/mentions, explicit `readMessages` only upon takeover/reply, reactions/edits/deletes, group management, `fetchMessageHistory` backfill).
    - Candidate `/swarm` partitioning: `src/mcp/` and `src/actions/` as separate worker modules adhering to `src/whatsapp/types.ts` seams.
 3. **Resume Marker for Next Session:** Start next session with `PHASE-1-COMPLETE -> Lanjut Phase 2` and inspect `AGENTS.md`, `PRD.md`, `FRD.md`, and `WORKLOG.md`.
+
+---
+
+## [2026-11-30] Phase 2 — Skill Curation (`tool-design`, `waprib-action-safety`)
+
+- Audited `D:\Projects\kumpulan-skills` and `D:\Projects\kumpulan-skills-mega` for Phase 2 (`src/mcp/`, `src/actions/`, `src/ipc/`).
+- Installed adapted `tool-design` skill and authored project-specific `waprib-action-safety` skill in `.agents/skills/` covering strict two-step confirmation (`prepare -> confirm`), 3 MB hybrid media staging + max-1 concurrency semaphore, outbound media path sandbox, Unix Domain Socket IPC (`0o600`), rate limiting, and audit trails.
+- Rejected generic/unrelated skills (`tool-use-guardian`, `agentic-actions-auditor`, `secure-workflow-guide`, `mcp-builder-ms`, `whatsapp-automation`, `whatsapp-cloud-api`).
