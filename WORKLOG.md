@@ -149,6 +149,21 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 8 files, 21/21 tests passed
 
+---
+
+## [2026-11-30] Milestone 9: Passive Event Handler & Live-Only History Guard
+
+### Completed
+- Implemented `src/gatherer/handler.ts` (`GathererEventHandler`) routing Baileys event streams via `WhatsAppEventSource` + `WhatsAppNormalizer` interfaces with zero direct Baileys imports.
+- Serialized SQLite write batches via sequential promise queue (`flush()`), routed `status@broadcast` exclusively to `EphemeralStatusBuffer`, and enforced the Live-Only second defense layer (discarding historical `messages` when `captureHistoryMessages=false` while preserving contacts, chats, and LID-PN mappings).
+- Added isolated `tests/handler.test.ts` (2 tests).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 9 files, 23/23 tests passed
+
+
 
 
 
