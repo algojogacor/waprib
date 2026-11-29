@@ -31,16 +31,16 @@ describe('db client & migrations', () => {
     return db;
   }
 
-  it('applies 001_initial.sql idempotently and enables WAL + foreign_keys', async () => {
+  it('applies ordered migrations idempotently and enables WAL + foreign_keys', async () => {
     const db = await setupTempDb();
 
     const first = await runMigrations(db);
-    expect(first.applied).toEqual(['001_initial.sql']);
+    expect(first.applied).toEqual(['001_initial.sql', '002_phase2_actions.sql']);
     expect(first.skipped).toEqual([]);
 
     const second = await runMigrations(db);
     expect(second.applied).toEqual([]);
-    expect(second.skipped).toEqual(['001_initial.sql']);
+    expect(second.skipped).toEqual(['001_initial.sql', '002_phase2_actions.sql']);
 
     const fk = await db.execute('PRAGMA foreign_keys;');
     expect(Number(Object.values(fk.rows[0]!)[0])).toBe(1);
@@ -55,6 +55,7 @@ describe('db client & migrations', () => {
     expect(names).toEqual(
       expect.arrayContaining([
         '_migrations',
+        'action_audit_logs',
         'call_logs',
         'chats',
         'contacts',
@@ -62,7 +63,9 @@ describe('db client & migrations', () => {
         'media_assets',
         'message_reactions',
         'messages',
+        'pending_actions',
         'runtime_flags',
+        'tool_audit_logs',
       ])
     );
   });

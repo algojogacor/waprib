@@ -250,3 +250,9 @@ Chronological engineering log recording completed milestones, architectural deci
 - Upgraded `zod` from `3.24.2` to `4.6.7`, installed `@modelcontextprotocol/server@2.4.0` (exact pin) and `@modelcontextprotocol/client@2.4.0` (devDependency for in-memory MCP integration tests).
 - Replaced deprecated `z.ZodIssueCode.custom` with `'custom'` in `src/config.ts`.
 - Verified full Phase 1 verification gate post-upgrade (`npx tsc --noEmit`, `npm run build`, `npm run lint`, `npm test`: 10 files, 24/24 tests passing).
+
+## [2026-11-30] Phase 2 Module 1: Migration `002_phase2_actions.sql` & `ActionAuditStore`
+
+- Added `migrations/002_phase2_actions.sql` introducing `pending_actions`, `action_audit_logs`, `tool_audit_logs`, and lookup indexes for contact/chat search.
+- Implemented `src/actions/audit-store.ts` (`ActionAuditStore`) using write transactions, `timingSafeEqual` token hash verification, `payload_sha256` integrity validation, single-use claim transitions, expiry handling, rate-limit claim release, and tool/action audit trails.
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (11 files, 26/26 tests passing).
