@@ -1,4 +1,4 @@
-import type { NormalizedStatusUpdate } from '../whatsapp/types.js';
+import type { NormalizedStatusUpdate, StatusBufferPort } from '../whatsapp/types.js';
 
 export interface StatusBufferOptions {
   ttlHours?: number;
@@ -15,7 +15,7 @@ interface BufferedEntry {
  * In-memory ephemeral buffer for `status@broadcast` updates.
  * Never persists statuses to SQLite or downloads status media to disk in Phase 1.
  */
-export class EphemeralStatusBuffer {
+export class EphemeralStatusBuffer implements StatusBufferPort {
   private readonly ttlMs: number;
   private readonly maxItems: number;
   private readonly now: () => number;
@@ -66,6 +66,20 @@ export class EphemeralStatusBuffer {
   public size(): number {
     this.pruneExpired(this.now());
     return this.entries.length;
+  }
+
+  public getByKey(authorJid: string, providerMessageKey: string): NormalizedStatusUpdate | null {
+    this.pruneExpired(this.now());
+    const idx = this.indexByKey.get(`${authorJid}:${providerMessageKey}`);
+    if (idx !== undefined) {
+      return this.entries[idx]?.item ?? null;
+    }
+    const found = this.entries.find(
+      (e) =>
+        e.item.provider_message_key === providerMessageKey &&
+        (e.item.author_jid === authorJid || e.item.author_alt_jid === authorJid)
+    );
+    return found?.item ?? null;
   }
 
   public clear(): void {

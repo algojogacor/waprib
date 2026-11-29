@@ -221,3 +221,184 @@ export interface WhatsAppEventSource {
   ): this;
   on(event: 'call', listener: (calls: unknown[]) => void): this;
 }
+
+export interface WaMessageKeyRef {
+  remoteJid: string;
+  id: string;
+  fromMe?: boolean;
+  participant?: string;
+}
+
+export interface MinimalLastMessageRef {
+  key: WaMessageKeyRef;
+  messageTimestamp: number;
+}
+
+export interface WhatsAppSendResult {
+  providerMessageKey: string | null;
+  chatJid: string;
+  timestampIso: string;
+}
+
+export interface WhatsAppNumberCheckResult {
+  input: string;
+  jid: string | null;
+  exists: boolean;
+  lid: string | null;
+}
+
+export interface WhatsAppProfileInfo {
+  jid: string;
+  bioStatus: string | null;
+  bioSetAt: string | null;
+  profilePictureUrl: string | null;
+}
+
+export interface WhatsAppGroupMetadataInfo {
+  groupJid: string;
+  subject: string;
+  description: string | null;
+  ownerJid: string | null;
+  announceOnly: boolean;
+  lockedSettings: boolean;
+  ephemeralDuration: number | null;
+  participants: NormalizedGroupParticipant[];
+}
+
+export interface StatusBufferPort {
+  list(filter?: { authorJid?: string; limit?: number }): NormalizedStatusUpdate[];
+  getByKey(authorJid: string, providerMessageKey: string): NormalizedStatusUpdate | null;
+}
+
+/**
+ * Abstract Baileys Phase 2 action & live-query seam.
+ * Implementations live exclusively in `src/whatsapp/actions.ts`.
+ */
+export interface WhatsAppActionPort {
+  sendText(input: {
+    chatJid: string;
+    text: string;
+    mentions?: string[];
+    quotedRawMessageJson?: string | null;
+    markReadKeys?: WaMessageKeyRef[];
+    typingDelayMs?: number;
+  }): Promise<WhatsAppSendResult>;
+
+  sendMedia(input: {
+    chatJid: string;
+    mediaKind: 'image' | 'video' | 'document' | 'audio' | 'sticker';
+    filePath: string;
+    mimeType: string;
+    fileName?: string;
+    caption?: string;
+    ptt?: boolean;
+    gifPlayback?: boolean;
+    viewOnce?: boolean;
+    mentions?: string[];
+    quotedRawMessageJson?: string | null;
+    markReadKeys?: WaMessageKeyRef[];
+    typingDelayMs?: number;
+  }): Promise<WhatsAppSendResult>;
+
+  forwardMessage(input: {
+    toChatJid: string;
+    rawMessageJson: string;
+    forceForward?: boolean;
+  }): Promise<WhatsAppSendResult>;
+
+  editMessage(input: {
+    key: WaMessageKeyRef;
+    newText: string;
+  }): Promise<WhatsAppSendResult>;
+
+  deleteMessage(input: {
+    key: WaMessageKeyRef;
+  }): Promise<WhatsAppSendResult>;
+
+  sendReaction(input: {
+    key: WaMessageKeyRef;
+    emoji: string;
+  }): Promise<WhatsAppSendResult>;
+
+  sendPoll(input: {
+    chatJid: string;
+    name: string;
+    values: string[];
+    selectableCount?: number;
+  }): Promise<WhatsAppSendResult>;
+
+  markRead(input: {
+    keys: WaMessageKeyRef[];
+  }): Promise<void>;
+
+  sendPresence(input: {
+    chatJid: string;
+    presence: 'unavailable' | 'available' | 'composing' | 'recording' | 'paused';
+  }): Promise<void>;
+
+  getGroupMetadata(groupJid: string): Promise<WhatsAppGroupMetadataInfo>;
+
+  groupParticipantsUpdate(input: {
+    groupJid: string;
+    participants: string[];
+    action: 'add' | 'remove' | 'promote' | 'demote';
+  }): Promise<Array<{ jid: string; status: string }>>;
+
+  groupUpdateSubject(input: {
+    groupJid: string;
+    subject: string;
+  }): Promise<void>;
+
+  groupUpdateDescription(input: {
+    groupJid: string;
+    description?: string;
+  }): Promise<void>;
+
+  groupSettingUpdate(input: {
+    groupJid: string;
+    setting: 'announcement' | 'not_announcement' | 'locked' | 'unlocked';
+  }): Promise<void>;
+
+  groupInviteCode(groupJid: string): Promise<string | null>;
+  groupRevokeInvite(groupJid: string): Promise<string | null>;
+  groupAcceptInvite(code: string): Promise<string | null>;
+  groupLeave(groupJid: string): Promise<void>;
+
+  onWhatsApp(phoneNumbers: string[]): Promise<WhatsAppNumberCheckResult[]>;
+
+  fetchProfileInfo(input: {
+    jid: string;
+    pictureType?: 'preview' | 'image';
+  }): Promise<WhatsAppProfileInfo>;
+
+  chatModify(input: {
+    chatJid: string;
+    modification:
+      | { kind: 'archive'; archived: boolean; lastMessages: MinimalLastMessageRef[] }
+      | { kind: 'pin'; pinned: boolean }
+      | { kind: 'mute'; muteEndMs: number | null };
+  }): Promise<void>;
+
+  updateBlockStatus(input: {
+    jid: string;
+    action: 'block' | 'unblock';
+  }): Promise<void>;
+
+  postStatus(input: {
+    contentType: 'text' | 'image' | 'video';
+    text?: string;
+    filePath?: string;
+    mimeType?: string;
+    caption?: string;
+    backgroundColor?: string;
+    font?: number;
+    statusJidList: string[];
+  }): Promise<WhatsAppSendResult>;
+
+  fetchMessageHistory(input: {
+    count: number;
+    oldestMsgKey: WaMessageKeyRef;
+    oldestMsgTimestampMs: number;
+  }): Promise<string>;
+}
+

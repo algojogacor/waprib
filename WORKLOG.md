@@ -256,3 +256,10 @@ Chronological engineering log recording completed milestones, architectural deci
 - Added `migrations/002_phase2_actions.sql` introducing `pending_actions`, `action_audit_logs`, `tool_audit_logs`, and lookup indexes for contact/chat search.
 - Implemented `src/actions/audit-store.ts` (`ActionAuditStore`) using write transactions, `timingSafeEqual` token hash verification, `payload_sha256` integrity validation, single-use claim transitions, expiry handling, rate-limit claim release, and tool/action audit trails.
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (11 files, 26/26 tests passing).
+
+## [2026-11-30] Phase 2 Module 2: `WhatsAppActionPort`, `BaileysActions` & `EphemeralStatusBuffer.getByKey`
+
+- Extended `src/whatsapp/types.ts` with `WhatsAppActionPort` and `StatusBufferPort` contracts so `src/actions/`, `src/ipc/`, and `src/mcp/` never depend on Baileys internals.
+- Implemented `src/whatsapp/actions.ts` (`BaileysActions`) wrapping `@whiskeysockets/baileys@7.0.0-rc14`: quoted/mentioned/typing/markRead text & streaming media `{ url }` uploads (including VN `ptt`), forward, edit, delete for everyone, react, poll, group management, `chatModify`, block/unblock, `onWhatsApp`, profile bio/picture lookup, `status@broadcast` posting, and `fetchMessageHistory`.
+- Added `getByKey` lookup to `src/gatherer/status-buffer.ts` for on-demand status media staging.
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (12 files, 30/30 tests passing); `rg` seam check returned 0 cross-layer imports in `src/whatsapp/`.

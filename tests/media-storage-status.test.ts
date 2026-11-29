@@ -73,5 +73,7 @@ describe('EphemeralStatusBuffer', () => {
     clock = Date.parse('2026-12-01T09:05:00Z');
     expect(buf.size()).toBe(1);
     expect(buf.list()[0]!.provider_message_key).toBe('s3');
+    expect(buf.getByKey('628111@s.whatsapp.net', 's3')?.provider_message_key).toBe('s3');
+    expect(buf.getByKey('628111@s.whatsapp.net', 's2')).toBeNull();
   });
 });
