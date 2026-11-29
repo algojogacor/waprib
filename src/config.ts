@@ -59,6 +59,8 @@ export const AppConfigSchema = z
       .string()
       .optional()
       .transform((v) => (v ? v.replace(/\D/g, '') : '')),
+    waBrowserName: z.string().min(1).default('Desktop'),
+    waBrowserPlatform: z.string().min(1).default('Desktop'),
     reconnect: z
       .object({
         baseDelayMs: z.coerce.number().int().min(500).default(2000),
@@ -136,6 +138,8 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     waAuthStateDir: env.WA_AUTH_STATE_DIR || undefined,
     waPairingMode: env.WA_PAIRING_MODE || undefined,
     waPairingPhone: env.WA_PAIRING_PHONE || undefined,
+    waBrowserName: env.WA_BROWSER_NAME || undefined,
+    waBrowserPlatform: env.WA_BROWSER_PLATFORM || undefined,
     reconnect: {
       baseDelayMs: env.WA_RECONNECT_BASE_DELAY_MS || undefined,
       maxDelayMs: env.WA_RECONNECT_MAX_DELAY_MS || undefined,

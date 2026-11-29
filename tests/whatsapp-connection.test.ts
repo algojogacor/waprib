@@ -64,6 +64,7 @@ describe('WhatsAppConnection (Baileys v7 passive lifecycle)', () => {
     expect(capturedConfigs).toHaveLength(1);
     const cfg = capturedConfigs[0]!;
     expect(cfg.version).toEqual([2, 3000, 999999]);
+    expect(cfg.browser).toEqual(['Desktop', 'Desktop', '1.0.0']);
     expect(cfg.markOnlineOnConnect).toBe(false);
     expect(cfg.emitOwnEvents).toBe(true);
     expect(cfg.syncFullHistory).toBe(false);
@@ -90,6 +91,28 @@ describe('WhatsAppConnection (Baileys v7 passive lifecycle)', () => {
     expect(shouldIgnorePassiveJid('123@broadcast')).toBe(true);
 
     await conn.disconnect();
+
+    const customConfigs: Array<Partial<UserFacingSocketConfig>> = [];
+    const customConn = new WhatsAppConnection({
+      authStateDir: makeTmpDir(),
+      browserName: 'waprib',
+      browserPlatform: 'Desktop',
+      logLevel: 'silent',
+      customAuthStateProvider: async () => makeMockAuth(),
+      customVersionFetcher: async () => ({ version: [2, 3000, 999999], isLatest: true }),
+      customSocketFactory: (socketCfg) => {
+        customConfigs.push(socketCfg);
+        return {
+          ev: new EventEmitter(),
+          authState: socketCfg.auth,
+          end: vi.fn(),
+          requestPairingCode: vi.fn(async () => 'ABCD-1234'),
+        } as unknown as WASocket;
+      },
+    });
+    await customConn.connect();
+    expect(customConfigs[0]?.browser).toEqual(['waprib', 'Desktop', '1.0.0']);
+    await customConn.disconnect();
   });
 
   it('requests pairing code on QR when pairingMode=pairing_code and stops reconnect on 401 loggedOut', async () => {

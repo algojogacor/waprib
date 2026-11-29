@@ -61,6 +61,8 @@ export async function createPassiveGathererApp(
     authStateDir: config.waAuthStateDir,
     pairingMode: config.waPairingMode,
     pairingPhone: config.waPairingPhone,
+    browserName: config.waBrowserName,
+    browserPlatform: config.waBrowserPlatform,
     syncFullHistory: config.sync.fullHistory,
     reconnectBaseDelayMs: config.reconnect.baseDelayMs,
     reconnectMaxDelayMs: config.reconnect.maxDelayMs,

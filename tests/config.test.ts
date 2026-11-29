@@ -8,6 +8,8 @@ describe('parseConfig', () => {
     expect(cfg.sync.captureHistoryMessages).toBe(false);
     expect(cfg.waAuthStateDir).toBe('auth_state');
     expect(cfg.waPairingMode).toBe('qr');
+    expect(cfg.waBrowserName).toBe('Desktop');
+    expect(cfg.waBrowserPlatform).toBe('Desktop');
     expect(cfg.queue.normal).toEqual({
       minBatch: 5,
       maxBatch: 15,

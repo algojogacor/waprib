@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import NodeCache from '@cacheable/node-cache';
 import makeWASocket, {
-  Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
@@ -24,6 +23,8 @@ export interface WhatsAppConnectionConfig {
   authStateDir?: string;
   pairingMode?: 'qr' | 'pairing_code';
   pairingPhone?: string;
+  browserName?: string;
+  browserPlatform?: string;
   syncFullHistory?: boolean;
   reconnectBaseDelayMs?: number;
   reconnectMaxDelayMs?: number;
@@ -87,6 +88,8 @@ export class WhatsAppConnection extends EventEmitter implements WhatsAppEventSou
     authStateDir: string;
     pairingMode: 'qr' | 'pairing_code';
     pairingPhone: string;
+    browserName: string;
+    browserPlatform: string;
     syncFullHistory: boolean;
     reconnectBaseDelayMs: number;
     reconnectMaxDelayMs: number;
@@ -119,6 +122,8 @@ export class WhatsAppConnection extends EventEmitter implements WhatsAppEventSou
       authStateDir: config.authStateDir || 'auth_state',
       pairingMode: config.pairingMode ?? 'qr',
       pairingPhone: (config.pairingPhone || '').replace(/\D/g, ''),
+      browserName: config.browserName?.trim() || 'Desktop',
+      browserPlatform: config.browserPlatform?.trim() || 'Desktop',
       syncFullHistory: config.syncFullHistory ?? false,
       reconnectBaseDelayMs: config.reconnectBaseDelayMs ?? 2000,
       reconnectMaxDelayMs: config.reconnectMaxDelayMs ?? 60000,
@@ -178,7 +183,7 @@ export class WhatsAppConnection extends EventEmitter implements WhatsAppEventSou
           keys: makeCacheableSignalKeyStore(state.keys, this.baileysLogger as never),
         },
         logger: this.baileysLogger as never,
-        browser: Browsers.ubuntu('Chrome'),
+        browser: [this.config.browserName, this.config.browserPlatform, '1.0.0'],
         markOnlineOnConnect: false,
         emitOwnEvents: true,
         syncFullHistory: this.config.syncFullHistory,

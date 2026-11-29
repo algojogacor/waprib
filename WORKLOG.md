@@ -189,3 +189,11 @@ Chronological engineering log recording completed milestones, architectural deci
 
 
 
+
+## Live Self-Message Verification & Desktop Linked-Device Identity (2026-11-30)
+
+- **Live passive gatherer check:** Verified during live local testing that self-chat (`fromMe`) text messages and an image attachment were recorded in SQLite (`messages` and `media_assets`) and the throttled `NORMAL` download queue fetched the raw image to `data/media/` (`DOWNLOADED`, 437,365 bytes) without sending replies or read receipts.
+- **Desktop linked-device identity (`src/whatsapp/connection.ts`, `src/config.ts`, `src/index.ts`, `.env.example`):**
+  - Replaced `Browsers.ubuntu('Chrome')` with configurable `[browserName, browserPlatform, '1.0.0']`, defaulting to `['Desktop', 'Desktop', '1.0.0']` via `WA_BROWSER_NAME` and `WA_BROWSER_PLATFORM`.
+  - Why: `@whiskeysockets/baileys` (`7.0.0-rc14`) derives `companion.os = browser[0]` and `companion.platformType = PlatformType.DESKTOP` from `browser[1] = 'Desktop'` only during initial pairing registration (`generateRegistrationNode`), so changing from `Google Chrome (Ubuntu)` to `Desktop` also requires clearing `auth_state/` and re-scanning the QR code.
+- **Verification:** `npx tsc --noEmit`, `npm run build`, `npm run lint`, and `npm test` (10 test files, 24 tests passing) all passed after updating `tests/config.test.ts` and `tests/whatsapp-connection.test.ts`.
