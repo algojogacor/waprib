@@ -1,0 +1,34 @@
+# WORKLOG — `waprib` (`wa-reader-and-answer`)
+
+Chronological engineering log recording completed milestones, architectural decisions, rationale, and verification evidence.
+
+---
+
+## [2026-11-30] Milestone 0: Repo Bootstrap, Skill Curation & Architecture Specs
+
+### Completed
+1. **Safe Public Repository Initialization:**
+   - Created `.gitignore` blocking `auth_state/`, `data/`, `*.sqlite*`, `*.db*`, `.env*`, pairing artifacts, `node_modules/`, `dist/`, and logs before the first commit.
+   - Initialized Git (`main`), attached `origin` (`https://github.com/algojogacor/waprib.git`), and pushed initial safe baseline (`36a1819`).
+2. **Skill Curation (`.agents/skills/`):**
+   - Audited `D:\Projects\kumpulan-skills` and `D:\Projects\kumpulan-skills-mega`.
+   - Rejected irrelevant/conflicting skills (`whatsapp-automation` & `whatsapp-cloud-api` target Meta Business Cloud API, not Baileys; `best-practices` targets web/Lighthouse; `dbos-typescript` adds unwanted runtime weight for `forfh`'s ~214 MiB available RAM).
+   - Installed 10 core engineering/safety/Phase-2-3 skills as-is, tailored 4 skills (`caveman-commit` adjusted for immediate incremental commits, `nodejs-best-practices`, `error-handling-patterns`, `zod-validation-expert`), and authored 2 project-specific skills (`baileys-v7-passive-gatherer`, `sqlite-throttled-queue`).
+3. **Architecture & Specification Docs:**
+   - Authored `AGENTS.md`, `PRD.md`, `FRD.md`, and `WORKLOG.md`.
+
+### Key Architectural Decisions & Why
+- **Standalone Personal Baileys Instance vs Shared `wa-gateway`:**
+  - Verified VM `forfh` runs `wa-gateway` on a *bot* number (`@whiskeysockets/baileys@7.0.0-rc14`). Mixing a personal primary number with bot routing or constraining full Baileys capabilities behind `wa-gateway`'s minimal NDJSON protocol is undesirable. `waprib` runs as a separate lightweight daemon on `forfh` with its own isolated `auth_state/`.
+- **Baileys Version Pin (`@whiskeysockets/baileys@7.0.0-rc14`):**
+  - Verified via `npm view @whiskeysockets/baileys dist-tags` (`latest: 7.0.0-rc14`, `legacy: 6.7.24`). Pinned exact `7.0.0-rc14` (official repo, zero third-party forks) and required `fetchLatestBaileysVersion()` in `makeWASocket()`.
+- **Verified Baileys v7 Live-Only Guard:**
+  - Inspected Baileys `7.0.0-rc14` source (`Socket/socket.ts`, `Socket/chats.ts`, `Utils/process-message.ts`, `Utils/history.ts`, `Utils/validate-connection.ts`).
+  - Found that `syncFullHistory: false` alone does NOT stop `messaging-history.set` (default `shouldSyncHistoryMessage` accepts `INITIAL_BOOTSTRAP`, `RECENT`, `PUSH_NAME`, etc.), whereas `shouldSyncHistoryMessage: () => false` triggers Baileys' `DANGER` warning and blocks initial `lidPnMappings` + `tcTokens`.
+  - Decision: Default Live-Only sets `syncFullHistory: false`, allows only `INITIAL_BOOTSTRAP`/`PUSH_NAME`/`NON_BLOCKING_DATA` in `shouldSyncHistoryMessage` (rejecting `FULL`/`RECENT`/`ON_DEMAND`/`INITIAL_STATUS_V3`), and drops `messages` inside `messaging-history.set` handler when `WA_CAPTURE_HISTORY_MESSAGES=false` so only contact/chat/LID metadata are preserved.
+- **Composite Uniqueness & Shared Throttle Queue:**
+  - Enforced `UNIQUE (chat_jid, provider_message_key)` on both `messages` and `media_assets`.
+  - Added `runtime_flags` table for manual on-demand accelerate mode (`accelerate_until`).
+  - `LIVE` (`priority = 10`) and `HISTORY_SYNC` (`priority = 0`) share the exact same randomized batch/delay worker; priority only orders SQL claiming.
+- **Swarm Readiness:**
+  - Strict layer boundaries (`src/whatsapp/`, `src/db/`, `src/gatherer/`, `src/cli/`) set up so future `/swarm` workers can own separate modules without merge conflicts.
