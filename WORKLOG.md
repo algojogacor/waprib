@@ -32,3 +32,18 @@ Chronological engineering log recording completed milestones, architectural deci
   - `LIVE` (`priority = 10`) and `HISTORY_SYNC` (`priority = 0`) share the exact same randomized batch/delay worker; priority only orders SQL claiming.
 - **Swarm Readiness:**
   - Strict layer boundaries (`src/whatsapp/`, `src/db/`, `src/gatherer/`, `src/cli/`) set up so future `/swarm` workers can own separate modules without merge conflicts.
+
+---
+
+## [2026-11-30] Milestone 1: Toolchain, Exact Baileys Pin & Zod Config
+
+### Completed
+- Added `package.json`, `package-lock.json`, `tsconfig.json`, `eslint.config.js`, `vitest.config.ts`, `.env.example`.
+- Exact-pinned `"@whiskeysockets/baileys": "7.0.0-rc14"` (official repository, verified via `npm ls @whiskeysockets/baileys`).
+- Implemented `src/config.ts` with Zod runtime validation (strict `'true'`/`'false'` boolean parsing, Live-Only defaults, positive randomized delay invariants, pairing phone requirement when `WA_PAIRING_MODE=pairing_code`) and `tests/config.test.ts`.
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> `tests/config.test.ts` (4/4 passed)
+
