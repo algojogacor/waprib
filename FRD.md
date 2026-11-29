@@ -95,3 +95,83 @@ Verified against Baileys `7.0.0-rc14` source (`Socket/socket.ts`, `Socket/chats.
 - Tables: `_migrations`, `contacts`, `chats`, `group_participants`, `messages`, `media_assets`, `message_reactions`, `call_logs`, `runtime_flags`.
 - Idempotency enforced by composite `UNIQUE (chat_jid, provider_message_key)` on `messages` and `media_assets` (and composite PK on `message_reactions`).
 - Read-only CLI `src/cli/inspect.ts` displays table counts, queue status breakdown, current mode (`NORMAL` vs `ACCELERATED`), and latest messages, plus an explicit subcommand to toggle/clear manual accelerate mode (`accelerate <minutes>` / `accelerate off`).
+
+
+---
+
+## 3. Phase 2 Functional & Technical Specification (`FR-07` – `FR-13`)
+
+### FR-07: Single-Socket Topology & Unix Domain Socket IPC (`src/ipc/`, `src/index.ts`, `src/mcp/server.ts`)
+1. **Sole Socket Owner:** Only the PM2 daemon (`dist/index.js`) opens `auth_state/` and calls `makeWASocket()`.
+2. **Local IPC Transport:**
+   - Daemon exposes a local HTTP-over-socket server via Node's `node:http`:
+     - Linux (`forfh`): Unix Domain Socket at `WA_IPC_SOCKET_PATH` (default `data/waprib.sock`) with file mode `0o600` (owner read/write only) and **zero listening TCP ports**.
+     - Windows (local dev/tests): named pipe (`\\.\pipe\waprib-ipc-<hash>` or configured path).
+   - On daemon startup, stale inactive Unix sockets are probed/unlinked safely; if another live daemon already responds on the socket, startup fails fast rather than colliding on `auth_state/`.
+   - Graceful `SIGINT`/`SIGTERM` shutdown closes the IPC server and unlinks the Unix socket file.
+3. **IPC Endpoints (Internal Typed JSON Protocol):**
+   - `GET /health` -> connection state, mode (`LIVE_ONLY`/`HISTORY_SYNC`), queue status, uptime.
+   - `GET /statuses` -> list buffered `status@broadcast` items from RAM `EphemeralStatusBuffer`.
+   - `POST /statuses/download` -> download media on-demand from a buffered status item into `data/staged/status/` using `BaileysMediaDownloader` (never writes status media to permanent `data/media/`).
+   - `POST /actions/query` -> read-only live Baileys queries (`onWhatsApp`, `fetchStatus`, `profilePictureUrl`, `groupMetadata`).
+   - `POST /actions/execute` -> executes an approved action payload on `WhatsAppActions` behind rate limiting (called exclusively by `ActionService` after `ActionGate` verification).
+
+### FR-08: Phase 2 Schema (`migrations/002_phase2_actions.sql`, `src/actions/audit-store.ts`)
+1. `pending_actions`:
+   - `id TEXT PRIMARY KEY` (UUID), `action_type TEXT NOT NULL`, `target_jid TEXT`, `payload_json TEXT NOT NULL`, `payload_sha256 TEXT NOT NULL`, `preview_text TEXT NOT NULL`, `risk_level TEXT NOT NULL CHECK (risk_level IN ('LOW', 'MEDIUM', 'HIGH'))`, `confirmation_token_hash TEXT NOT NULL`, `status TEXT NOT NULL CHECK (status IN ('PENDING', 'CONFIRMED', 'EXECUTED', 'FAILED', 'CANCELLED', 'EXPIRED'))`, `error_message TEXT`, `expires_at TEXT NOT NULL`, `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`, `executed_at TEXT`.
+2. `action_audit_logs`:
+   - `id TEXT PRIMARY KEY`, `pending_action_id TEXT REFERENCES pending_actions(id)`, `action_type TEXT NOT NULL`, `target_jid TEXT`, `outcome TEXT NOT NULL CHECK (outcome IN ('PREPARED', 'EXECUTED', 'CANCELLED', 'REJECTED', 'RATE_LIMITED', 'FAILED'))`, `summary TEXT NOT NULL`, `error_message TEXT`, `created_at TEXT NOT NULL`.
+3. `tool_audit_logs`:
+   - `id TEXT PRIMARY KEY`, `tool_name TEXT NOT NULL`, `args_summary_json TEXT NOT NULL`, `outcome TEXT NOT NULL CHECK (outcome IN ('OK', 'ERROR'))`, `duration_ms INTEGER NOT NULL`, `error_message TEXT`, `created_at TEXT NOT NULL`.
+4. Read-lookup indexes on `contacts(saved_name)`, `contacts(push_name)`, `chats(name)`, and `messages(message_timestamp DESC)`.
+
+### FR-09: Read Repository, Name Disambiguation & Context Enrichment (`src/gatherer/read-repository.ts`)
+1. **Disambiguated Contact & Chat Resolution (`resolveContact`):**
+   - Matches saved names (`contacts.saved_name`), verified names, push names, group/chat names (`chats.name`), phone JIDs (`08xx` <-> `628xx` normalized digits), and `@lid` mappings.
+   - Ranks exact saved name > prefix saved name > substring saved name > exact phone > push/chat name, returning structured candidates so callers never guess when multiple contacts share a name.
+2. **Thread Context Reader (`readMessages` & `searchMessages`):**
+   - Accepts `chat_jid` (or exact unambiguous saved contact name), `limit` (default 20, max 100), `offset`, `before`, `after`, and returns chronological or latest-page messages enriched with:
+     - human-resolved sender display name,
+     - quote/reply metadata (`reply_to_key`, `quoted_sender_name`, `quoted_text`),
+     - `is_edited`/`edited_at`, `is_deleted`/`deleted_at`, `is_view_once`, `is_ephemeral`,
+     - aggregated reactions (`emoji`, count, reactor names),
+     - media asset metadata (`asset_id`, `media_type`, `mime_type`, `original_filename`, `actual_byte_size`, `download_status`, `local_path`).
+3. **`lastMessages` Lookup:** Exposes `getChatLastMessages(chatJid)` returning parsed `{ key, messageTimestamp }` pairs from stored `raw_message_json` (`BufferJSON.reviver`) required by Baileys `chatModify` (`archive`, `markRead`).
+
+### FR-10: Hybrid 3 MB Media Staging & Concurrency Guard (`src/mcp/media-stage.ts`)
+1. **Strict 3 MB Hybrid Threshold (`WA_STAGE_INLINE_MAX_BYTES = 3145728`):**
+   - Target media must exist in `data/media/` (`download_status = 'DOWNLOADED'`) or `data/staged/status/` and pass realpath boundary validation.
+   - If `byteSize <= 3,145,728` bytes:
+     - `IMAGE` / `STICKER` (with valid image MIME): returns inline MCP `ImageContent` (`type: "image"`, base64, `mimeType`) plus metadata & SHA-256.
+     - Other media (`AUDIO`, `DOCUMENT`, small `VIDEO`): returns inline MCP `EmbeddedResource` blob (`uri: "waprib://media/<asset_id>"`, `mimeType`, `blob` base64) plus metadata & SHA-256 (zero text/OCR/STT extraction).
+   - If `byteSize > 3,145,728` bytes (or `mode = 'stage_only'`):
+     - Copies raw file cleanly via `fs.promises.copyFile` to `data/staged/<asset_id>_<sanitized_filename>` (zero full-file heap buffering), verifies SHA-256/size, and returns remote path on `forfh`, SHA-256, `mimeType`, `byte_size`, and ready-to-run `scp` command.
+2. **Mandatory Max-1 Concurrency Guard:**
+   - All staging & base64 encoding runs through a single in-process async mutex/semaphore (`maxConcurrent = 1`) so concurrent `waprib_stage_media` requests queue sequentially and never stack large Buffers/base64 strings inside `forfh`'s ~214 MiB available RAM (`max_memory_restart: 160M`).
+
+### FR-11: Strict Two-Step Action Gate, Path Sandbox & Outbound Rate Limiter (`src/actions/`)
+1. **Zero Autonomous Coupling:** `src/gatherer/` has zero imports from `src/actions/`.
+2. **Mode Kill-Switch (`WAPRIB_MCP_MODE`):**
+   - `read_only`: rejects all `prepare_action` and `confirm_action` requests.
+   - `draft_only`: allows `prepare_action`, blocks `confirm_action`.
+   - `full`: enables both `prepare_action` and `confirm_action`.
+3. **Two-Step Execution Flow (`src/actions/gate.ts`):**
+   - `prepareAction(input)`: validates discriminated Zod action payload, checks outbound media path sandbox (if `send_media`), checks `WAPRIB_MCP_MODE != 'read_only'`, generates random 24-byte `confirmation_token`, hashes token (`sha256`) before storing in `pending_actions` with immutable `payload_json`, `payload_sha256`, `expires_at` (`now + ttlSeconds`, default 300s), and returns `{ action_id, confirmation_token, status: 'AWAITING_CONFIRMATION', risk_level, preview_text, expires_at }`.
+   - `confirmAction({ action_id, confirmation_token })`: verifies `WAPRIB_MCP_MODE === 'full'`, atomically claims `PENDING` un-expired draft matching `timingSafeEqual(sha256(token), confirmation_token_hash)`, verifies `payload_sha256`, acquires outbound rate-limiter slot, invokes `WhatsAppActionPort` via IPC/service, updates status to `EXECUTED` or `FAILED`, and logs immutable entry in `action_audit_logs`.
+4. **Outbound Path Sandbox (`send_media`):** Canonicalizes local `file_path` via `fs.realpathSync`, verifies regular file inside configured allowlist (`WAPRIB_OUTBOUND_MEDIA_DIR` and `data/staged/`), and hard-blocks `.env*`, `auth_state*`, `*.sqlite*`, `*.db*`, and `*creds.json*`.
+5. **Anti-Ban Outbound Rate Limiter (`src/actions/rate-limiter.ts`):** Enforces configurable minimum inter-action interval (default `1500 ms`) and sliding-window burst quota (default max `20` outbound actions / `60s`), rejecting excess bursts with actionable `retryAfterMs`.
+
+### FR-12: Baileys v7 Full Action Port (`src/whatsapp/types.ts`, `src/whatsapp/actions.ts`)
+Defines `WhatsAppActionPort` in `src/whatsapp/types.ts` and implements it in `src/whatsapp/actions.ts` wrapping `@whiskeysockets/baileys@7.0.0-rc14`:
+- **Messaging & Presence:** `sendText` (reply/quote via `quotedRawMessageJson` revived with `BufferJSON.reviver`, `mentions`, optional `markReadKeys` / `sendTypingMs`), `sendMedia` (`image`, `video`, `document`, `audio` + `ptt` VN, `sticker`, `viewOnce`), `forwardMessage` (`{ forward, force }`), `editMessage` (`{ text, edit: key }`), `deleteMessage` (`{ delete: key }`), `sendReaction` (`{ react: { text, key } }`), `sendPoll` (`{ poll: { name, values, selectableCount } }`), `markRead` (`readMessages`), `sendPresence` (`composing`/`recording`/`paused`/`available`/`unavailable`).
+- **Status & History:** `postStatus` (`sendMessage('status@broadcast', ..., { statusJidList, backgroundColor, font })`), `fetchMessageHistory`.
+- **Groups:** `groupMetadata`, `groupParticipantsUpdate` (`add`/`remove`/`promote`/`demote`), `groupUpdateSubject`, `groupUpdateDescription`, `groupSettingUpdate` (`announcement`/`not_announcement`/`locked`/`unlocked`), `groupInviteCode`, `groupRevokeInvite`, `groupAcceptInvite`, `groupLeave`.
+- **Contacts & Chats:** `onWhatsApp`, `fetchStatus`, `profilePictureUrl`, `chatModify` (`archive`/`pin`/`mute` with automatic `lastMessages` binding), `updateBlockStatus` (`block`/`unblock`).
+
+### FR-13: MCP SDK v2 Server & Tool Catalog (`src/mcp/`)
+Built with `@modelcontextprotocol/server@2.4.0` (`McpServer`, `serveStdio`) and `zod ^4.2.0`:
+- **Stdio Transport Hygiene:** Zero logs ever written to `process.stdout`; operational diagnostics go to `process.stderr`, and every tool call records timing + status into `tool_audit_logs`.
+- **Read Tools (`readOnlyHint: true`):**
+  `waprib_get_status_overview`, `waprib_resolve_contact`, `waprib_list_chats`, `waprib_read_messages`, `waprib_search_messages`, `waprib_stage_media`, `waprib_list_statuses`, `waprib_get_group_info`, `waprib_check_whatsapp_number`, `waprib_get_profile_info`.
+- **Action Gate Tools:**
+  `waprib_prepare_action` (`readOnlyHint: true`, dry-run draft preview), `waprib_confirm_action` (`readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: true`), `waprib_cancel_action`, `waprib_list_pending_actions`.

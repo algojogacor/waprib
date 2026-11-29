@@ -12,6 +12,7 @@ data/
 *.sqlite*
 *.db
 *.db*
+*.sock
 
 # Environment secrets (NEVER commit)
 .env

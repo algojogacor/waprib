@@ -235,3 +235,12 @@ Chronological engineering log recording completed milestones, architectural deci
 - Audited `D:\Projects\kumpulan-skills` and `D:\Projects\kumpulan-skills-mega` for Phase 2 (`src/mcp/`, `src/actions/`, `src/ipc/`).
 - Installed adapted `tool-design` skill and authored project-specific `waprib-action-safety` skill in `.agents/skills/` covering strict two-step confirmation (`prepare -> confirm`), 3 MB hybrid media staging + max-1 concurrency semaphore, outbound media path sandbox, Unix Domain Socket IPC (`0o600`), rate limiting, and audit trails.
 - Rejected generic/unrelated skills (`tool-use-guardian`, `agentic-actions-auditor`, `secure-workflow-guide`, `mcp-builder-ms`, `whatsapp-automation`, `whatsapp-cloud-api`).
+
+## [2026-11-30] Phase 2 — Architecture & Spec Alignment (PRD, FRD, AGENTS)
+
+- Confirmed all 4 Phase 2 architectural decisions before implementation:
+  1. Strict Two-Step Action Gate (`waprib_prepare_action` -> `waprib_confirm_action`) + `WAPRIB_MCP_MODE` kill switch (`read_only` / `draft_only` / `full`).
+  2. Hybrid `waprib_stage_media` threshold set at **3 MB (`3,145,728` bytes)** with mandatory **max-1 semaphore concurrency lock** so `forfh` (`~214 MiB` RAM, PM2 `160M`) never stacks multi-MB buffers/base64 strings in V8 heap.
+  3. **Unix Domain Socket** IPC (`data/waprib.sock`, `0o600` on Linux; named pipe on Windows) between PM2 daemon and SSH MCP stdio process — zero TCP ports listening.
+  4. Upgrade to `@modelcontextprotocol/server@2.4.0` + `zod ^4.2.0` first and re-verify the entire Phase 1 test suite before writing Phase 2 code.
+- Updated `AGENTS.md`, `PRD.md`, `FRD.md` (`FR-07`–`FR-13`), and `.gitignore` (`*.sock`).
