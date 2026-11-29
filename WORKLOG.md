@@ -323,3 +323,16 @@ Chronological engineering log recording completed milestones, architectural deci
   - `fromMe` group reaction stored `reactor_jid` as group JID rather than self JID (`normalizeReactionEvent` fallback when `participant` is omitted on `fromMe`).
   - `get_group_info(refresh_from_wa=true)` does not persist fetched participants back into SQLite `group_participants`.
   - `.env` reverted to `WAPRIB_MCP_MODE=draft_only` after testing.
+
+### Real-World Local E2E Re-Run Baseline (Corrected Target Group, UTF-8 Verified)
+- **Actions Verified (`10/10` PREPARED + EXECUTED, `25/25` `tool_audit_logs` OK, `0` errors):**
+  - Read: `get_status_overview` (`26 ms`), `resolve_contact` (`10 ms`), `get_group_info` live (`411 ms`, 13 participants).
+  - Outbound (`confirmMs`): `send_presence` composing/paused (`9 ms` / `8 ms`), `send_text` (`1,154 ms`), `edit_message` (`393 ms`, verified `isEdited=true`), `send_text` reply/quote + typing delay `800 ms` (`1,185 ms`, verified `replyToKey`), `send_reaction` UTF-8 `✅` (`947 ms`), `send_media` PNG `1,790 B` (`1,185 ms`, `hasMedia=true`), and `delete_message` x3 (`378–398 ms`, verified `isDeleted=true`).
+- **Observed Local RAM Footprint:**
+  - `dist/index.js` daemon: `92.22 MB` RSS idle (`98.52 MB` private, peak `124.53 MB`) -> `92.66 MB` after reads -> `96.84 MB` after text -> `107.85 MB` after `send_media` -> `109.09 MB` RSS final (`112.91 MB` private).
+  - `dist/mcp/server.js` stdio (`mcpConnectMs: 264 ms`): `87.95 MB` RSS initially (`78.18 MB` private) -> `89.03 MB` after reads -> `72.37 MB` after text -> `72.56 MB` after `send_media` -> `74.01 MB` RSS final (`46.55 MB` private).
+- **Notes Verified:**
+  - UTF-8 emoji (`✅`) and em-dash (`—`) transmitted and stored cleanly without mojibake when piped via UTF-8 stdio (`$OutputEncoding` / UTF-8 file read); the earlier `?` character was caused by Windows-1252 PowerShell piping in the test harness, not `waprib`.
+  - Confirmed the same `reactor_jid` group-JID fallback on `fromMe` group reactions (`reactors` resolved to group display name instead of self JID).
+  - `.env` reverted to `WAPRIB_MCP_MODE=draft_only`; no background daemon left running.
+
