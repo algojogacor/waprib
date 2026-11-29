@@ -92,6 +92,21 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 4 files, 12/12 tests passed
 
+---
+
+## [2026-11-30] Milestone 5: Bounded Raw Media Downloader
+
+### Completed
+- Implemented `src/whatsapp/media-download.ts` (`BaileysMediaDownloader`) implementing the `MediaDownloader` seam interface.
+- Enforces pre-download and post-download size caps, Promise-race hard timeout, `BufferJSON.reviver` reconstruction for queued raw messages, and typed skip classification (`TOO_LARGE`, `TIMEOUT`, `EXPIRED`, `NO_MEDIA`, `DOWNLOAD_FAILED`).
+- Added isolated `tests/media-download.test.ts` (3 tests).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 5 files, 15/15 tests passed
+
+
 
 
 
