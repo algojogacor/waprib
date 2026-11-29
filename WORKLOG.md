@@ -134,6 +134,22 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 7 files, 19/19 tests passed
 
+---
+
+## [2026-11-30] Milestone 8: Throttled Media Download Worker
+
+### Completed
+- Implemented `src/gatherer/download-queue.ts` (`ThrottledMediaDownloadWorker`) behind narrow seam interfaces (`MediaQueueStore`, `RawMediaWriter`, `MediaDownloader`).
+- Enforces identical randomized batch sizing & intra/inter-batch delays across both `LIVE` and `HISTORY_SYNC` jobs (`priority` only determines SQL claim order).
+- Supports manual on-demand `ACCELERATED` mode via `runtime_flags.accelerate_until` with strictly positive randomized jitter, stale `DOWNLOADING` startup recovery, bounded retries with backoff, and clean `AbortController` shutdown.
+- Added isolated `tests/download-queue.test.ts` (2 tests).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 8 files, 21/21 tests passed
+
+
 
 
 
