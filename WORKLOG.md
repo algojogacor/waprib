@@ -77,5 +77,21 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 3 files, 8/8 tests passed
 
+---
+
+## [2026-11-30] Milestone 4: Baileys v7 Message & Event Normalizer
+
+### Completed
+- Implemented `src/whatsapp/normalizer.ts` (`createWhatsAppNormalizer`) covering `messages.upsert`, `messages.update` (edits), `messages.delete` / `REVOKE`, `messages.reaction`, `contacts`, `chats`, `groups`, `group-participants.update`, and `call` events.
+- Preserved `is_view_once`, `is_ephemeral`, `is_edited` wrapper flags prior to unwrapping via Baileys' `normalizeMessageContent()`, captured `fromMe` messages, captured `sender_alt_jid` (`remoteJidAlt`/`participantAlt`), and routed `status@broadcast` to `status` items.
+- Used `BufferJSON.replacer` in `serializeRawMessage()` so queued raw media keys (`Uint8Array`/`Buffer`) revive intact during delayed worker downloads.
+- Added isolated `tests/normalizer.test.ts` (4 tests covering `fromMe`, nested containers + `BufferJSON`, raw documents, `status@broadcast`, `REVOKE`, group participants, and calls).
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 4 files, 12/12 tests passed
+
+
 
 
