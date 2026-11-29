@@ -195,6 +195,10 @@ export async function createPassiveGathererApp(
     statusBuffer,
     waActions,
     actionGate,
+    archiveStats: store,
+    readRepo,
+    auditStore,
+    persistGroupMetadata: (meta) => store.upsertLiveGroupMetadata(meta),
   });
 
   let stopped = false;

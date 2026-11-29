@@ -1,6 +1,15 @@
 import http from 'node:http';
-import type { PendingActionRecord } from '../actions/audit-store.js';
+import type { PendingActionRecord, ToolAuditEntry } from '../actions/audit-store.js';
 import type { ConfirmedActionResult, PreparedActionResult } from '../actions/gate.js';
+import type {
+  ChatListItem,
+  EnrichedMessage,
+  MediaAssetDetail,
+  PaginatedResult,
+  ResolvedContactCandidate,
+  StoredGroupInfo,
+} from '../gatherer/read-repository.js';
+import type { GathererStats } from '../gatherer/store.js';
 import type {
   NormalizedStatusUpdate,
   WhatsAppGroupMetadataInfo,
@@ -101,6 +110,80 @@ export class DaemonIpcClient implements DaemonIpcPort {
 
   public getHealth(): Promise<DaemonHealthSnapshot> {
     return this.request<DaemonHealthSnapshot>('GET', '/health');
+  }
+
+  public getArchiveStats(): Promise<GathererStats> {
+    return this.request<GathererStats>('GET', '/archive/stats');
+  }
+
+  public resolveContact(input: {
+    query: string;
+    chatType?: 'DM' | 'GROUP' | 'OTHER';
+    limit?: number;
+  }): Promise<ResolvedContactCandidate[]> {
+    return this.request<ResolvedContactCandidate[]>('POST', '/read/resolve-contact', input);
+  }
+
+  public listChats(
+    input: {
+      chatType?: 'DM' | 'GROUP' | 'OTHER';
+      includeArchived?: boolean;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ): Promise<PaginatedResult<ChatListItem>> {
+    return this.request<PaginatedResult<ChatListItem>>('POST', '/read/list-chats', input);
+  }
+
+  public readMessages(input: {
+    chatJid: string;
+    limit?: number;
+    offset?: number;
+    afterIso?: string;
+    beforeIso?: string;
+  }): Promise<PaginatedResult<EnrichedMessage> & { chatName: string | null }> {
+    return this.request<PaginatedResult<EnrichedMessage> & { chatName: string | null }>(
+      'POST',
+      '/read/messages',
+      input
+    );
+  }
+
+  public searchMessages(
+    input: {
+      query?: string;
+      chatJid?: string;
+      mediaType?: string;
+      afterIso?: string;
+      beforeIso?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ): Promise<PaginatedResult<EnrichedMessage & { chatName: string }>> {
+    return this.request<PaginatedResult<EnrichedMessage & { chatName: string }>>(
+      'POST',
+      '/read/search-messages',
+      input
+    );
+  }
+
+  public getMediaAsset(lookup: {
+    assetId?: string;
+    chatJid?: string;
+    providerMessageKey?: string;
+  }): Promise<MediaAssetDetail | null> {
+    return this.request<MediaAssetDetail | null>('POST', '/read/media-asset', lookup);
+  }
+
+  public getGroupInfo(groupJid: string): Promise<StoredGroupInfo | null> {
+    return this.request<StoredGroupInfo | null>('POST', '/read/group-info', { groupJid });
+  }
+
+  public async recordToolAudit(
+    input: Omit<ToolAuditEntry, 'id' | 'createdAt'> & { createdAt?: string }
+  ): Promise<void> {
+    await this.request<{ recorded: true }>('POST', '/audit/tool', input);
   }
 
   public listStatuses(filter?: {

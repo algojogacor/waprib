@@ -9,7 +9,9 @@ import { ActionGate } from '../src/actions/gate.js';
 import { ActionRateLimiter } from '../src/actions/rate-limiter.js';
 import { createDbClient } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
+import { ReadRepository } from '../src/gatherer/read-repository.js';
 import { EphemeralStatusBuffer } from '../src/gatherer/status-buffer.js';
+import { GathererStore } from '../src/gatherer/store.js';
 import { DaemonIpcClient } from '../src/ipc/client.js';
 import { IpcRemoteError } from '../src/ipc/protocol.js';
 import { DaemonIpcServer } from '../src/ipc/server.js';
@@ -54,13 +56,49 @@ describe('DaemonIpcServer & DaemonIpcClient (Unix Socket / Named Pipe IPC)', () 
       raw_message_json: '{}',
     });
 
+    const store = new GathererStore(db);
+    const readRepo = new ReadRepository(db);
+    const auditStore = new ActionAuditStore(db);
+
+    await store.upsertContact({
+      jid: '628111@s.whatsapp.net',
+      lid: '1001@lid',
+      phone_jid: '628111@s.whatsapp.net',
+      saved_name: 'Teman Dekat',
+      push_name: 'Teman',
+      verified_name: null,
+    });
+    await store.saveMessage(
+      {
+        chat_jid: '628111@s.whatsapp.net',
+        chat_type: 'DM',
+        provider_message_key: 'IPC-MSG-1',
+        sender_jid: '628111@s.whatsapp.net',
+        sender_alt_jid: null,
+        sender_push_name: 'Teman',
+        is_from_me: false,
+        source: 'LIVE',
+        message_type: 'TEXT',
+        text_body: 'Pesan untuk dibaca lewat IPC',
+        caption: null,
+        reply_to_key: null,
+        quoted_sender_jid: null,
+        quoted_text: null,
+        is_view_once: false,
+        is_ephemeral: false,
+        is_edited: false,
+        message_timestamp: '2026-11-30T01:00:00.000Z',
+        received_at: '2026-11-30T01:00:01.000Z',
+        media: null,
+        raw_message_json: '{}',
+      },
+      { maxMediaBytes: 1024, maxVideoBytes: 2048 }
+    );
+
     const dispatched: string[] = [];
     const gate = new ActionGate({
-      auditStore: new ActionAuditStore(db),
-      readContext: {
-        getMessageRawContext: async () => null,
-        getChatLastMessages: async () => [],
-      },
+      auditStore,
+      readContext: readRepo,
       statusBuffer,
       rateLimiter: new ActionRateLimiter({ minCooldownMs: 200, maxPerMinute: 10 }),
       allowedMediaDirs: [tmpDir],
@@ -92,9 +130,28 @@ describe('DaemonIpcServer & DaemonIpcClient (Unix Socket / Named Pipe IPC)', () 
           bioSetAt: null,
           profilePictureUrl: null,
         })),
-        getGroupMetadata: vi.fn(),
+        getGroupMetadata: vi.fn(async (groupJid) => ({
+          groupJid,
+          subject: 'Grup IPC Live',
+          description: 'Synced over IPC',
+          ownerJid: '628111@s.whatsapp.net',
+          announceOnly: false,
+          lockedSettings: false,
+          ephemeralDuration: null,
+          participants: [
+            {
+              participant_jid: '1001@lid',
+              participant_alt_jid: '628111@s.whatsapp.net',
+              role: 'SUPERADMIN',
+            },
+          ],
+        })),
       },
       actionGate: gate,
+      archiveStats: store,
+      readRepo,
+      auditStore,
+      persistGroupMetadata: (meta) => store.upsertLiveGroupMetadata(meta),
     });
 
     await server.start();
@@ -126,6 +183,43 @@ describe('DaemonIpcServer & DaemonIpcClient (Unix Socket / Named Pipe IPC)', () 
     const health = await client.getHealth();
     expect(health.connectionStatus).toBe('CONNECTED');
     expect(health.mcpMode).toBe('full');
+
+    const stats = await client.getArchiveStats();
+    expect(stats.messages).toBe(1);
+    expect(stats.contacts).toBe(1);
+
+    const resolved = await client.resolveContact({ query: 'Teman Dekat' });
+    expect(resolved[0]?.jid).toBe('628111@s.whatsapp.net');
+
+    const chats = await client.listChats({ limit: 10 });
+    expect(chats.total).toBe(1);
+
+    const msgs = await client.readMessages({ chatJid: '628111@s.whatsapp.net', limit: 10 });
+    expect(msgs.items[0]?.textBody).toBe('Pesan untuk dibaca lewat IPC');
+
+    const searched = await client.searchMessages({ query: 'dibaca lewat IPC' });
+    expect(searched.total).toBe(1);
+
+    // Live group fetch persists participants into SQLite so subsequent archive read returns them
+    const liveGroup = await client.getLiveGroupMetadata('120363888@g.us');
+    expect(liveGroup.participants).toHaveLength(1);
+    const archivedGroup = await client.getGroupInfo('120363888@g.us');
+    expect(archivedGroup?.subject).toBe('Grup IPC Live');
+    expect(archivedGroup?.participants[0]).toMatchObject({
+      participantJid: '1001@lid',
+      displayName: 'Teman Dekat',
+      role: 'SUPERADMIN',
+    });
+
+    await client.recordToolAudit({
+      toolName: 'waprib_read_messages',
+      argsSummaryJson: '{"chat_jid":"628111@s.whatsapp.net"}',
+      outcome: 'OK',
+      durationMs: 4,
+      errorMessage: null,
+    });
+    const toolLogs = await auditStore.listToolAuditLogs(5);
+    expect(toolLogs[0]?.toolName).toBe('waprib_read_messages');
 
     const statuses = await client.listStatuses({ limit: 10 });
     expect(statuses).toHaveLength(1);

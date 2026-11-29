@@ -3,8 +3,15 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
+import type { ActionAuditStore } from '../actions/audit-store.js';
 import { ActionGate, ActionGateError } from '../actions/gate.js';
-import type { StatusBufferPort, WhatsAppActionPort } from '../whatsapp/types.js';
+import type { ReadRepository } from '../gatherer/read-repository.js';
+import type { GathererStore } from '../gatherer/store.js';
+import type {
+  StatusBufferPort,
+  WhatsAppActionPort,
+  WhatsAppGroupMetadataInfo,
+} from '../whatsapp/types.js';
 import type { DaemonHealthSnapshot, IpcResponse } from './protocol.js';
 
 const MAX_IPC_BODY_BYTES = 512 * 1024;
@@ -92,6 +99,18 @@ export interface DaemonIpcServerOptions {
   statusBuffer: StatusBufferPort;
   waActions: Pick<WhatsAppActionPort, 'onWhatsApp' | 'fetchProfileInfo' | 'getGroupMetadata'>;
   actionGate: ActionGate;
+  archiveStats: Pick<GathererStore, 'getStats'>;
+  readRepo: Pick<
+    ReadRepository,
+    | 'resolveContact'
+    | 'listChats'
+    | 'readMessages'
+    | 'searchMessages'
+    | 'getMediaAsset'
+    | 'getGroupInfo'
+  >;
+  auditStore: Pick<ActionAuditStore, 'recordToolAudit'>;
+  persistGroupMetadata?: (meta: WhatsAppGroupMetadataInfo) => Promise<void>;
 }
 
 const ConfirmBodySchema = z.strictObject({
@@ -114,6 +133,53 @@ const ProfileQuerySchema = z.strictObject({
 
 const GroupQuerySchema = z.strictObject({
   groupJid: z.string().min(6),
+});
+
+const ResolveContactBodySchema = z.strictObject({
+  query: z.string().min(1),
+  chatType: z.enum(['DM', 'GROUP', 'OTHER']).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+const ListChatsBodySchema = z.strictObject({
+  chatType: z.enum(['DM', 'GROUP', 'OTHER']).optional(),
+  includeArchived: z.boolean().optional(),
+  search: z.string().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().min(0).optional(),
+});
+
+const ReadMessagesBodySchema = z.strictObject({
+  chatJid: z.string().min(4),
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().min(0).optional(),
+  afterIso: z.string().optional(),
+  beforeIso: z.string().optional(),
+});
+
+const SearchMessagesBodySchema = z.strictObject({
+  query: z.string().optional(),
+  chatJid: z.string().optional(),
+  mediaType: z.string().optional(),
+  afterIso: z.string().optional(),
+  beforeIso: z.string().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().min(0).optional(),
+});
+
+const MediaAssetLookupBodySchema = z.strictObject({
+  assetId: z.string().optional(),
+  chatJid: z.string().optional(),
+  providerMessageKey: z.string().optional(),
+});
+
+const ToolAuditBodySchema = z.strictObject({
+  toolName: z.string().min(1),
+  argsSummaryJson: z.string(),
+  outcome: z.enum(['OK', 'ERROR']),
+  durationMs: z.number().nonnegative(),
+  errorMessage: z.string().nullable(),
+  createdAt: z.string().optional(),
 });
 
 /**
@@ -188,6 +254,12 @@ export class DaemonIpcServer {
         return;
       }
 
+      if (method === 'GET' && pathname === '/archive/stats') {
+        const stats = await this.options.archiveStats.getStats();
+        sendJson(res, 200, { ok: true, data: stats });
+        return;
+      }
+
       if (method === 'GET' && pathname === '/statuses') {
         const authorJid = urlObj.searchParams.get('authorJid') || undefined;
         const limitRaw = urlObj.searchParams.get('limit');
@@ -238,7 +310,57 @@ export class DaemonIpcServer {
       if (pathname === '/query/group-metadata') {
         const parsed = GroupQuerySchema.parse(body);
         const result = await this.options.waActions.getGroupMetadata(parsed.groupJid);
+        await this.options.persistGroupMetadata?.(result);
         sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/resolve-contact') {
+        const parsed = ResolveContactBodySchema.parse(body);
+        const result = await this.options.readRepo.resolveContact(parsed);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/list-chats') {
+        const parsed = ListChatsBodySchema.parse(body);
+        const result = await this.options.readRepo.listChats(parsed);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/messages') {
+        const parsed = ReadMessagesBodySchema.parse(body);
+        const result = await this.options.readRepo.readMessages(parsed);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/search-messages') {
+        const parsed = SearchMessagesBodySchema.parse(body);
+        const result = await this.options.readRepo.searchMessages(parsed);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/media-asset') {
+        const parsed = MediaAssetLookupBodySchema.parse(body);
+        const result = await this.options.readRepo.getMediaAsset(parsed);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/read/group-info') {
+        const parsed = GroupQuerySchema.parse(body);
+        const result = await this.options.readRepo.getGroupInfo(parsed.groupJid);
+        sendJson(res, 200, { ok: true, data: result });
+        return;
+      }
+
+      if (pathname === '/audit/tool') {
+        const parsed = ToolAuditBodySchema.parse(body);
+        await this.options.auditStore.recordToolAudit(parsed);
+        sendJson(res, 200, { ok: true, data: { recorded: true } });
         return;
       }
 
