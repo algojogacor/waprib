@@ -22,8 +22,12 @@ describe('parseConfig', () => {
     expect(cfg.queue.accelerate.minBatchDelayMs).toBeGreaterThan(0);
     expect(cfg.mcp.mode).toBe('draft_only');
     expect(cfg.mcp.stageInlineMaxBytes).toBe(3 * 1024 * 1024);
+    expect(cfg.mcp.idleTimeoutMs).toBe(300_000);
     expect(cfg.actions.minCooldownMs).toBe(1500);
     expect(cfg.actions.maxPerMinute).toBe(20);
+
+    const noIdle = parseConfig({ WAPRIB_MCP_IDLE_TIMEOUT_MS: '0' });
+    expect(noIdle.mcp.idleTimeoutMs).toBe(0);
   });
 
   it('treats string "false" accurately instead of JS truthiness', () => {

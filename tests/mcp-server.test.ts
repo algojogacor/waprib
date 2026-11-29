@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import type { Client as DbClient } from '@libsql/client';
 import { Client as McpClient } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
@@ -8,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionAuditStore } from '../src/actions/audit-store.js';
 import { ActionGate } from '../src/actions/gate.js';
 import { ActionRateLimiter } from '../src/actions/rate-limiter.js';
+import { parseConfig } from '../src/config.js';
 import { createDbClient } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { RawMediaStorage } from '../src/gatherer/media-storage.js';
@@ -16,7 +18,7 @@ import { EphemeralStatusBuffer } from '../src/gatherer/status-buffer.js';
 import { GathererStore } from '../src/gatherer/store.js';
 import type { DaemonIpcPort } from '../src/ipc/protocol.js';
 import { DEFAULT_STAGE_INLINE_MAX_BYTES, MediaStageService } from '../src/mcp/media-stage.js';
-import { createWapribMcpServer } from '../src/mcp/server.js';
+import { createWapribMcpServer, runStdioMcpEntrypoint } from '../src/mcp/server.js';
 
 describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -232,7 +234,7 @@ describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
   it('enforces 3 MB hybrid media staging threshold and strict max-1 concurrency guard', async () => {
     const f = await setupFixture();
     const delayStage = new MediaStageService({
-      readRepo: f.readRepo,
+      assetLookup: f.readRepo,
       mediaDir: f.mediaDir,
       stageDir: f.stageDir,
       inlineMaxBytes: DEFAULT_STAGE_INLINE_MAX_BYTES,
@@ -283,6 +285,14 @@ describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
         pid: process.pid,
         uptimeSeconds: 1,
       }),
+      getArchiveStats: () => f.store.getStats(),
+      resolveContact: (input) => f.readRepo.resolveContact(input),
+      listChats: (input) => f.readRepo.listChats(input),
+      readMessages: (input) => f.readRepo.readMessages(input),
+      searchMessages: (input) => f.readRepo.searchMessages(input),
+      getMediaAsset: (lookup) => f.readRepo.getMediaAsset(lookup),
+      getGroupInfo: (groupJid) => f.readRepo.getGroupInfo(groupJid),
+      recordToolAudit: (entry) => f.auditStore.recordToolAudit(entry),
       listStatuses: async (filter) => f.statusBuffer.list(filter),
       checkWhatsAppNumbers: async (nums) =>
         nums.map((n) => ({ input: n, jid: `${n}@s.whatsapp.net`, exists: true, lid: null })),
@@ -302,15 +312,12 @@ describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
     };
 
     const mcpServer = createWapribMcpServer({
-      readRepo: f.readRepo,
-      gathererStore: f.store,
       ipcClient: ipcMock,
       mediaStage: new MediaStageService({
-        readRepo: f.readRepo,
+        assetLookup: ipcMock,
         mediaDir: f.mediaDir,
         stageDir: f.stageDir,
       }),
-      auditStore: f.auditStore,
       syncCaptureHistory: false,
       mcpMode: 'full',
     });
@@ -394,5 +401,43 @@ describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
     expect(confirmLog?.outcome).toBe('OK');
     expect(confirmLog?.argsSummaryJson).toContain('[REDACTED]');
     expect(confirmLog?.argsSummaryJson).not.toContain(prepData.confirmationToken);
+  });
+
+  it('auto-closes thin-client stdio MCP entrypoint when idle timeout expires without DB handle', async () => {
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const fakeIpc = {
+      getHealth: vi.fn(),
+      getArchiveStats: vi.fn(),
+      resolveContact: vi.fn(),
+      listChats: vi.fn(),
+      readMessages: vi.fn(),
+      searchMessages: vi.fn(),
+      getMediaAsset: vi.fn(),
+      getGroupInfo: vi.fn(),
+      recordToolAudit: vi.fn(async () => {}),
+      listStatuses: vi.fn(),
+      checkWhatsAppNumbers: vi.fn(),
+      getProfileInfo: vi.fn(),
+      getLiveGroupMetadata: vi.fn(),
+      prepareAction: vi.fn(),
+      confirmAction: vi.fn(),
+      cancelAction: vi.fn(),
+      listPendingActions: vi.fn(),
+    } satisfies DaemonIpcPort;
+
+    const cfg = parseConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+    const started = Date.now();
+    const exitResult = await runStdioMcpEntrypoint({
+      config: cfg,
+      ipcClient: fakeIpc,
+      stdin,
+      stdout,
+      idleTimeoutMs: 60,
+    });
+    expect(exitResult.closeReason).toBe('idle_timeout');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45);
+    stdin.destroy();
+    stdout.destroy();
   });
 });

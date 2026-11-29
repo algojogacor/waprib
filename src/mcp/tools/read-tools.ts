@@ -1,20 +1,20 @@
 import { type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { ActionAuditStore } from '../../actions/audit-store.js';
-import type { GathererStore } from '../../gatherer/store.js';
-import type { ReadRepository } from '../../gatherer/read-repository.js';
+import type { GathererStats } from '../../gatherer/store.js';
 import type { DaemonIpcPort } from '../../ipc/protocol.js';
-import { formatToolResponse, runWithToolAudit } from '../audit-helper.js';
+import {
+  formatToolResponse,
+  runWithToolAudit,
+  type ActivityTrackerPort,
+} from '../audit-helper.js';
 import type { MediaStageService } from '../media-stage.js';
 
 export interface ReadToolsDeps {
-  readRepo: ReadRepository;
-  gathererStore: Pick<GathererStore, 'getStats'>;
   ipcClient: DaemonIpcPort;
   mediaStage: MediaStageService;
-  auditStore: Pick<ActionAuditStore, 'recordToolAudit'>;
   syncCaptureHistory: boolean;
   mcpMode: string;
+  activity?: ActivityTrackerPort;
 }
 
 const ResponseFormatSchema = z
@@ -23,6 +23,9 @@ const ResponseFormatSchema = z
   .describe("'markdown' for readable context, 'json' for structured JSON output");
 
 export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void {
+  const audit = (toolName: string, args: unknown, fn: Parameters<typeof runWithToolAudit>[3]) =>
+    runWithToolAudit(deps.ipcClient, toolName, args, fn, deps.activity);
+
   server.registerTool(
     'waprib_get_status_overview',
     {
@@ -35,11 +38,14 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_get_status_overview', args, async () => {
-        const stats = await deps.gathererStore.getStats();
+      audit('waprib_get_status_overview', args, async () => {
         let daemon: Awaited<ReturnType<DaemonIpcPort['getHealth']>> | { unavailable: string };
+        let stats: GathererStats | null = null;
         try {
-          daemon = await deps.ipcClient.getHealth();
+          [daemon, stats] = await Promise.all([
+            deps.ipcClient.getHealth(),
+            deps.ipcClient.getArchiveStats(),
+          ]);
         } catch (err) {
           daemon = { unavailable: err instanceof Error ? err.message : String(err) };
         }
@@ -54,9 +60,9 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
           '### waprib Status Overview',
           `- **Daemon IPC**: ${'unavailable' in daemon ? `UNAVAILABLE (${daemon.unavailable})` : `${daemon.connectionStatus} (PID ${daemon.pid}, mode=${daemon.mcpMode})`}`,
           `- **Sync Mode**: ${data.syncMode}`,
-          `- **Queue Mode**: ${stats.accelerateUntil ? `ACCELERATED until ${stats.accelerateUntil}` : 'NORMAL'}`,
-          `- **Archive Counts**: ${stats.contacts} contacts, ${stats.chats} chats, ${stats.messages} messages, ${stats.reactions} reactions, ${stats.calls} calls`,
-          `- **Media Queue**: ${JSON.stringify(stats.mediaByStatus)}`,
+          `- **Queue Mode**: ${stats ? (stats.accelerateUntil ? `ACCELERATED until ${stats.accelerateUntil}` : 'NORMAL') : 'UNAVAILABLE'}`,
+          `- **Archive Counts**: ${stats ? `${stats.contacts} contacts, ${stats.chats} chats, ${stats.messages} messages, ${stats.reactions} reactions, ${stats.calls} calls` : 'UNAVAILABLE (daemon offline)'}`,
+          `- **Media Queue**: ${stats ? JSON.stringify(stats.mediaByStatus) : 'UNAVAILABLE'}`,
         ].join('\n');
         return formatToolResponse(args.response_format, md, data);
       })
@@ -77,8 +83,8 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_resolve_contact', args, async () => {
-        const candidates = await deps.readRepo.resolveContact({
+      audit('waprib_resolve_contact', args, async () => {
+        const candidates = await deps.ipcClient.resolveContact({
           query: args.query,
           chatType: args.chat_type,
           limit: args.limit,
@@ -118,8 +124,8 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_list_chats', args, async () => {
-        const page = await deps.readRepo.listChats({
+      audit('waprib_list_chats', args, async () => {
+        const page = await deps.ipcClient.listChats({
           chatType: args.chat_type,
           includeArchived: args.include_archived,
           search: args.search,
@@ -174,7 +180,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_read_messages', args, async () => {
+      audit('waprib_read_messages', args, async () => {
         let targetJid = args.chat_jid;
         if (!targetJid) {
           if (!args.contact_query) {
@@ -188,7 +194,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
               ],
             };
           }
-          const matches = await deps.readRepo.resolveContact({ query: args.contact_query, limit: 5 });
+          const matches = await deps.ipcClient.resolveContact({ query: args.contact_query, limit: 5 });
           if (matches.length === 0) {
             return {
               isError: true,
@@ -217,7 +223,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
           targetJid = top.jid;
         }
 
-        const thread = await deps.readRepo.readMessages({
+        const thread = await deps.ipcClient.readMessages({
           chatJid: targetJid,
           limit: args.limit,
           offset: args.offset,
@@ -280,8 +286,8 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_search_messages', args, async () => {
-        const res = await deps.readRepo.searchMessages({
+      audit('waprib_search_messages', args, async () => {
+        const res = await deps.ipcClient.searchMessages({
           query: args.query,
           chatJid: args.chat_jid,
           mediaType: args.media_type,
@@ -323,7 +329,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_stage_media', args, async () => {
+      audit('waprib_stage_media', args, async () => {
         const staged = await deps.mediaStage.stageMedia({
           assetId: args.asset_id,
           chatJid: args.chat_jid,
@@ -377,7 +383,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_list_statuses', args, async () => {
+      audit('waprib_list_statuses', args, async () => {
         const items = await deps.ipcClient.listStatuses({
           authorJid: args.author_jid,
           limit: args.limit,
@@ -409,7 +415,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_get_group_info', args, async () => {
+      audit('waprib_get_group_info', args, async () => {
         if (args.refresh_from_wa) {
           const live = await deps.ipcClient.getLiveGroupMetadata(args.group_jid);
           const md = [
@@ -423,7 +429,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
           return formatToolResponse(args.response_format, md, { source: 'live', group: live });
         }
 
-        const stored = await deps.readRepo.getGroupInfo(args.group_jid);
+        const stored = await deps.ipcClient.getGroupInfo(args.group_jid);
         if (!stored) {
           return {
             isError: true,
@@ -460,7 +466,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_check_whatsapp_number', args, async () => {
+      audit('waprib_check_whatsapp_number', args, async () => {
         const results = await deps.ipcClient.checkWhatsAppNumbers(args.phone_numbers);
         const md = [
           '### WhatsApp Number Check',
@@ -486,7 +492,7 @@ export function registerReadTools(server: McpServer, deps: ReadToolsDeps): void 
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_get_profile_info', args, async () => {
+      audit('waprib_get_profile_info', args, async () => {
         const profile = await deps.ipcClient.getProfileInfo({
           jid: args.jid,
           pictureType: args.picture_type,

@@ -1,26 +1,29 @@
 #!/usr/bin/env node
+import type { Readable, Writable } from 'node:stream';
 import { McpServer } from '@modelcontextprotocol/server';
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { ActionAuditStore } from '../actions/audit-store.js';
+import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { loadDotEnv, parseConfig, type AppConfig } from '../config.js';
-import { createDbClient } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
-import { ReadRepository } from '../gatherer/read-repository.js';
-import { GathererStore } from '../gatherer/store.js';
 import { DaemonIpcClient } from '../ipc/client.js';
 import type { DaemonIpcPort } from '../ipc/protocol.js';
+import type { ActivityTrackerPort } from './audit-helper.js';
 import { MediaStageService } from './media-stage.js';
 import { registerActionTools } from './tools/action-tools.js';
 import { registerReadTools } from './tools/read-tools.js';
 
 export interface WapribMcpServerDeps {
-  readRepo: ReadRepository;
-  gathererStore: Pick<GathererStore, 'getStats'>;
   ipcClient: DaemonIpcPort;
   mediaStage: MediaStageService;
-  auditStore: Pick<ActionAuditStore, 'recordToolAudit'>;
   syncCaptureHistory: boolean;
   mcpMode: string;
+  activity?: ActivityTrackerPort;
+}
+
+export interface RunStdioMcpOptions {
+  config?: AppConfig;
+  ipcClient?: DaemonIpcPort;
+  stdin?: Readable;
+  stdout?: Writable;
+  idleTimeoutMs?: number;
 }
 
 export const WAPRIB_MCP_INSTRUCTIONS = [
@@ -35,9 +38,58 @@ export const WAPRIB_MCP_INSTRUCTIONS = [
   '6. Passive Read Guarantees: Reading threads never sends blue ticks or typing indicators. To mark messages read or send typing presence upon takeover/reply, include `mark_read_message_keys` / `typing_delay_ms` in the draft or prepare `mark_read` / `send_presence` explicitly.',
 ].join('\n');
 
+function createIdleTimeoutController(
+  idleTimeoutMs: number,
+  onIdle: () => void
+): ActivityTrackerPort & { touch(): void; dispose(): void } {
+  let timer: NodeJS.Timeout | null = null;
+  let inFlight = 0;
+  let disposed = false;
+
+  const clear = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const arm = () => {
+    clear();
+    if (disposed || idleTimeoutMs <= 0 || inFlight > 0) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (!disposed && inFlight === 0) {
+        onIdle();
+      }
+    }, idleTimeoutMs);
+  };
+
+  arm();
+
+  return {
+    begin() {
+      inFlight += 1;
+      clear();
+    },
+    end() {
+      inFlight = Math.max(0, inFlight - 1);
+      arm();
+    },
+    touch() {
+      if (inFlight === 0) {
+        arm();
+      }
+    },
+    dispose() {
+      disposed = true;
+      clear();
+    },
+  };
+}
+
 /**
- * Factory creating a fresh McpServer instance wired with read-only context tools
- * and explicit two-step action gate tools.
+ * Factory creating a fresh McpServer instance wired with thin-client read tools
+ * and explicit two-step action gate tools over daemon IPC.
  */
 export function createWapribMcpServer(deps: WapribMcpServerDeps): McpServer {
   const server = new McpServer(
@@ -53,62 +105,107 @@ export function createWapribMcpServer(deps: WapribMcpServerDeps): McpServer {
   registerReadTools(server, deps);
   registerActionTools(server, {
     ipcClient: deps.ipcClient,
-    auditStore: deps.auditStore,
+    activity: deps.activity,
   });
 
   return server;
 }
 
-export async function runStdioMcpEntrypoint(configOverride?: AppConfig): Promise<void> {
-  loadDotEnv();
-  const config = configOverride ?? parseConfig();
-  const db = await createDbClient({ url: config.dbUrl });
-  await runMigrations(db);
+export async function runStdioMcpEntrypoint(
+  options: RunStdioMcpOptions = {}
+): Promise<{ closeReason: 'stdin' | 'signal' | 'idle_timeout' }> {
+  if (!options.config) {
+    loadDotEnv();
+  }
+  const config = options.config ?? parseConfig();
+  const stdin = options.stdin ?? process.stdin;
+  const stdout = options.stdout ?? process.stdout;
+  const idleTimeoutMs = options.idleTimeoutMs ?? config.mcp.idleTimeoutMs;
 
-  const readRepo = new ReadRepository(db);
-  const gathererStore = new GathererStore(db);
-  const auditStore = new ActionAuditStore(db);
-  const ipcClient = new DaemonIpcClient({ socketPath: config.ipc.socketPath });
+  const ipcClient = options.ipcClient ?? new DaemonIpcClient({ socketPath: config.ipc.socketPath });
   const mediaStage = new MediaStageService({
-    readRepo,
+    assetLookup: ipcClient,
     mediaDir: config.mediaDir,
     stageDir: config.mcp.stageDir,
     inlineMaxBytes: config.mcp.stageInlineMaxBytes,
   });
 
+  let closeFn: ((reason: 'stdin' | 'signal' | 'idle_timeout') => void) | undefined;
+  const idleController = createIdleTimeoutController(idleTimeoutMs, () => {
+    console.error(`[waprib-mcp] Idle timeout reached (${idleTimeoutMs}ms); shutting down.`);
+    closeFn?.('idle_timeout');
+  });
+
   const deps: WapribMcpServerDeps = {
-    readRepo,
-    gathererStore,
     ipcClient,
     mediaStage,
-    auditStore,
     syncCaptureHistory: config.sync.captureHistoryMessages,
     mcpMode: config.mcp.mode,
+    activity: idleController,
   };
 
   console.error(
-    `[waprib-mcp] Ready on stdio (mode=${config.mcp.mode}, ipc=${config.ipc.socketPath}, inlineMax=${config.mcp.stageInlineMaxBytes}B)`
+    `[waprib-mcp] Ready on stdio (mode=${config.mcp.mode}, ipc=${config.ipc.socketPath}, inlineMax=${config.mcp.stageInlineMaxBytes}B, idleTimeoutMs=${idleTimeoutMs})`
   );
 
+  const transport = new StdioServerTransport(stdin, stdout);
+  const baseStart = transport.start.bind(transport);
+  transport.start = async () => {
+    const innerOnMessage = transport.onmessage;
+    if (innerOnMessage) {
+      transport.onmessage = (message) => {
+        idleController.touch();
+        innerOnMessage(message);
+      };
+    }
+    return baseStart();
+  };
+
   const handle = serveStdio(() => createWapribMcpServer(deps), {
+    transport,
     onerror: (err) => {
       console.error('[waprib-mcp] Protocol error:', err);
     },
   });
 
-  await new Promise<void>((resolve) => {
+  return await new Promise<{ closeReason: 'stdin' | 'signal' | 'idle_timeout' }>((resolve) => {
     let closed = false;
-    const shutdown = async () => {
+    const onSigInt = () => {
+      void shutdown('signal');
+    };
+    const onSigTerm = () => {
+      void shutdown('signal');
+    };
+    const onStdinEnd = () => {
+      void shutdown('stdin');
+    };
+    const onStdinClose = () => {
+      void shutdown('stdin');
+    };
+
+    const shutdown = async (reason: 'stdin' | 'signal' | 'idle_timeout') => {
       if (closed) return;
       closed = true;
-      await handle.close();
-      db.close();
-      resolve();
+      idleController.dispose();
+      stdin.off('end', onStdinEnd);
+      stdin.off('close', onStdinClose);
+      process.off('SIGINT', onSigInt);
+      process.off('SIGTERM', onSigTerm);
+      try {
+        await handle.close();
+      } finally {
+        resolve({ closeReason: reason });
+      }
     };
-    process.once('SIGINT', () => void shutdown());
-    process.once('SIGTERM', () => void shutdown());
-    process.stdin.once('end', () => void shutdown());
-    process.stdin.once('close', () => void shutdown());
+
+    closeFn = (reason) => {
+      void shutdown(reason);
+    };
+
+    stdin.once('end', onStdinEnd);
+    stdin.once('close', onStdinClose);
+    process.once('SIGINT', onSigInt);
+    process.once('SIGTERM', onSigTerm);
   });
 }
 

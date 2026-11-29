@@ -114,6 +114,7 @@ export const AppConfigSchema = z
         .default(3 * 1024 * 1024),
       stageDir: z.string().min(1).default('data/staged'),
       outboundMediaDir: z.string().min(1).default('data/outbound'),
+      idleTimeoutMs: z.coerce.number().int().min(0).max(86_400_000).default(300_000),
     }),
     ipc: z.object({
       socketPath: z.string().min(1).default(defaultIpcSocketPath()),
@@ -211,6 +212,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       stageInlineMaxBytes: env.WA_STAGE_INLINE_MAX_BYTES || undefined,
       stageDir: env.WA_STAGE_DIR || undefined,
       outboundMediaDir: env.WAPRIB_OUTBOUND_MEDIA_DIR || undefined,
+      idleTimeoutMs: env.WAPRIB_MCP_IDLE_TIMEOUT_MS || undefined,
     },
     ipc: {
       socketPath: env.WA_IPC_SOCKET_PATH || undefined,

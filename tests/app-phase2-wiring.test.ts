@@ -62,6 +62,22 @@ describe('Phase 2 Full Daemon <-> IPC <-> MCP Server E2E Wiring', () => {
       WA_ACTION_MAX_PER_MINUTE: '20',
     });
 
+    const groupMetadata = vi.fn(async (groupJid: string) => ({
+      id: groupJid,
+      subject: 'Grup E2E Sync',
+      desc: 'Deskripsi E2E',
+      owner: '628123456789@s.whatsapp.net',
+      announce: false,
+      restrict: false,
+      participants: [
+        {
+          id: '1001@lid',
+          phoneNumber: '628123456789@s.whatsapp.net',
+          admin: 'superadmin',
+        },
+      ],
+    }));
+
     const app = await createPassiveGathererApp(cfg, {
       printQr: false,
       sleep: (_ms, signal) =>
@@ -98,6 +114,7 @@ describe('Phase 2 Full Daemon <-> IPC <-> MCP Server E2E Wiring', () => {
             sendMessage,
             readMessages,
             sendPresenceUpdate,
+            groupMetadata,
           }) as unknown as WASocket,
       },
     });
@@ -106,16 +123,13 @@ describe('Phase 2 Full Daemon <-> IPC <-> MCP Server E2E Wiring', () => {
 
     const ipcClient = new DaemonIpcClient({ socketPath: ipcPath });
     const mcpServer = createWapribMcpServer({
-      readRepo: app.readRepo,
-      gathererStore: app.store,
       ipcClient,
       mediaStage: new MediaStageService({
-        readRepo: app.readRepo,
+        assetLookup: ipcClient,
         mediaDir,
         stageDir,
         inlineMaxBytes: cfg.mcp.stageInlineMaxBytes,
       }),
-      auditStore: app.auditStore,
       syncCaptureHistory: cfg.sync.captureHistoryMessages,
       mcpMode: cfg.mcp.mode,
     });
@@ -219,6 +233,40 @@ describe('Phase 2 Full Daemon <-> IPC <-> MCP Server E2E Wiring', () => {
     expect(auditLogs.map((a) => a.outcome)).toEqual(
       expect.arrayContaining(['PREPARED', 'EXECUTED'])
     );
+
+    // Live group fetch via MCP persists participants into daemon SQLite for subsequent archive reads
+    const liveGroupRes = await mcpClient.callTool({
+      name: 'waprib_get_group_info',
+      arguments: {
+        group_jid: '120363777@g.us',
+        refresh_from_wa: true,
+        response_format: 'json',
+      },
+    });
+    expect(liveGroupRes.isError).toBeFalsy();
+    const archiveGroupRes = await mcpClient.callTool({
+      name: 'waprib_get_group_info',
+      arguments: {
+        group_jid: '120363777@g.us',
+        refresh_from_wa: false,
+        response_format: 'json',
+      },
+    });
+    expect(archiveGroupRes.isError).toBeFalsy();
+    const archiveGroupJson = archiveGroupRes.structuredContent as {
+      source: string;
+      group: { subject: string; participants: Array<{ displayName: string; role: string }> };
+    };
+    expect(archiveGroupJson.source).toBe('archive');
+    expect(archiveGroupJson.group.subject).toBe('Grup E2E Sync');
+    expect(archiveGroupJson.group.participants[0]).toMatchObject({
+      displayName: 'Pak Bos',
+      role: 'SUPERADMIN',
+    });
+
+    // Tool audits from MCP arrived in daemon SQLite over IPC
+    const toolAudits = await app.auditStore.listToolAuditLogs(20);
+    expect(toolAudits.map((t) => t.toolName)).toContain('waprib_get_group_info');
 
     // Verify stop() tears down IPC cleanly
     await app.stop();

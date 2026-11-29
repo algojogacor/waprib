@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MediaAssetDetail, ReadRepository } from '../gatherer/read-repository.js';
+import type { MediaAssetDetail } from '../gatherer/read-repository.js';
+import type { DaemonIpcPort } from '../ipc/protocol.js';
 
 export const DEFAULT_STAGE_INLINE_MAX_BYTES = 3 * 1024 * 1024; // 3 MB
 
@@ -72,7 +73,7 @@ export interface StageMediaResult {
 }
 
 export interface MediaStageServiceOptions {
-  readRepo: Pick<ReadRepository, 'getMediaAsset'>;
+  assetLookup: Pick<DaemonIpcPort, 'getMediaAsset'>;
   mediaDir: string;
   stageDir: string;
   inlineMaxBytes?: number;
@@ -141,7 +142,7 @@ export class MediaStageService {
                 : 'image/jpeg';
           mediaType = mimeType.startsWith('video/') ? 'VIDEO' : 'IMAGE';
         } else {
-          const asset: MediaAssetDetail | null = await this.options.readRepo.getMediaAsset({
+          const asset: MediaAssetDetail | null = await this.options.assetLookup.getMediaAsset({
             assetId: input.assetId,
             chatJid: input.chatJid,
             providerMessageKey: input.providerMessageKey,

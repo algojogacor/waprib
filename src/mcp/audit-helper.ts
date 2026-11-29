@@ -1,5 +1,20 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import type { ActionAuditStore } from '../actions/audit-store.js';
+
+export interface ToolAuditPort {
+  recordToolAudit(input: {
+    toolName: string;
+    argsSummaryJson: string;
+    outcome: 'OK' | 'ERROR';
+    durationMs: number;
+    errorMessage: string | null;
+    createdAt?: string;
+  }): Promise<void>;
+}
+
+export interface ActivityTrackerPort {
+  begin(): void;
+  end(): void;
+}
 
 const REDACTED_KEYS = new Set(['confirmation_token', 'confirmationToken', 'token']);
 
@@ -19,18 +34,20 @@ function sanitizeArgsForAudit(raw: unknown): string {
 }
 
 /**
- * Wraps an MCP tool callback with `tool_audit_logs` timing/outcome persistence
+ * Wraps an MCP tool callback with `tool_audit_logs` persistence via IPC
  * and uniform actionable error formatting. Logs audit failures strictly to stderr.
  */
 export async function runWithToolAudit(
-  auditStore: Pick<ActionAuditStore, 'recordToolAudit'>,
+  auditStore: ToolAuditPort,
   toolName: string,
   args: unknown,
-  handler: () => Promise<CallToolResult>
+  handler: () => Promise<CallToolResult>,
+  activity?: ActivityTrackerPort
 ): Promise<CallToolResult> {
   const startedAt = Date.now();
   const argsSummaryJson = sanitizeArgsForAudit(args);
 
+  activity?.begin();
   try {
     const result = await handler();
     const durationMs = Date.now() - startedAt;
@@ -76,6 +93,8 @@ export async function runWithToolAudit(
       isError: true,
       content: [{ type: 'text', text: `Error (${toolName}): ${message}` }],
     };
+  } finally {
+    activity?.end();
   }
 }
 

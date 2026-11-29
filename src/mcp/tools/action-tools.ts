@@ -1,12 +1,15 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { ActionAuditStore } from '../../actions/audit-store.js';
 import type { DaemonIpcPort } from '../../ipc/protocol.js';
-import { formatToolResponse, runWithToolAudit } from '../audit-helper.js';
+import {
+  formatToolResponse,
+  runWithToolAudit,
+  type ActivityTrackerPort,
+} from '../audit-helper.js';
 
 export interface ActionToolsDeps {
   ipcClient: DaemonIpcPort;
-  auditStore: Pick<ActionAuditStore, 'recordToolAudit'>;
+  activity?: ActivityTrackerPort;
 }
 
 const PrepareToolInputSchema = z.strictObject({
@@ -79,6 +82,9 @@ const PrepareToolInputSchema = z.strictObject({
 });
 
 export function registerActionTools(server: McpServer, deps: ActionToolsDeps): void {
+  const audit = (toolName: string, args: unknown, fn: Parameters<typeof runWithToolAudit>[3]) =>
+    runWithToolAudit(deps.ipcClient, toolName, args, fn, deps.activity);
+
   server.registerTool(
     'waprib_prepare_action',
     {
@@ -89,7 +95,7 @@ export function registerActionTools(server: McpServer, deps: ActionToolsDeps): v
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_prepare_action', args, async () => {
+      audit('waprib_prepare_action', args, async () => {
         const { response_format, ...rawPayload } = args;
         const cleanPayload: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(rawPayload)) {
@@ -124,7 +130,7 @@ export function registerActionTools(server: McpServer, deps: ActionToolsDeps): v
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_confirm_action', args, async () => {
+      audit('waprib_confirm_action', args, async () => {
         const res = await deps.ipcClient.confirmAction({
           actionId: args.action_id,
           confirmationToken: args.confirmation_token,
@@ -151,7 +157,7 @@ export function registerActionTools(server: McpServer, deps: ActionToolsDeps): v
       annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_cancel_action', args, async () => {
+      audit('waprib_cancel_action', args, async () => {
         const res = await deps.ipcClient.cancelAction(args.action_id);
         const md = res.cancelled
           ? `Cancelled pending action \`${args.action_id}\`.`
@@ -172,7 +178,7 @@ export function registerActionTools(server: McpServer, deps: ActionToolsDeps): v
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
-      runWithToolAudit(deps.auditStore, 'waprib_list_pending_actions', args, async () => {
+      audit('waprib_list_pending_actions', args, async () => {
         const items = await deps.ipcClient.listPendingActions(args.limit);
         const sanitized = items.map((i) => ({
           id: i.id,
