@@ -1,0 +1,183 @@
+import { pino, type Logger } from 'pino';
+import qrcode from 'qrcode-terminal';
+import type { Client } from '@libsql/client';
+import { loadDotEnv, parseConfig, type AppConfig } from './config.js';
+import { createDbClient } from './db/client.js';
+import { runMigrations } from './db/migrate.js';
+import { ThrottledMediaDownloadWorker } from './gatherer/download-queue.js';
+import { GathererEventHandler } from './gatherer/handler.js';
+import { RawMediaStorage } from './gatherer/media-storage.js';
+import { EphemeralStatusBuffer } from './gatherer/status-buffer.js';
+import { GathererStore } from './gatherer/store.js';
+import {
+  WhatsAppConnection,
+  type WhatsAppConnectionConfig,
+} from './whatsapp/connection.js';
+import {
+  BaileysMediaDownloader,
+  type DownloadBytesFn,
+} from './whatsapp/media-download.js';
+import { createWhatsAppNormalizer } from './whatsapp/normalizer.js';
+
+export interface PassiveGathererApp {
+  config: AppConfig;
+  db: Client;
+  store: GathererStore;
+  statusBuffer: EphemeralStatusBuffer;
+  connection: WhatsAppConnection;
+  handler: GathererEventHandler;
+  downloadWorker: ThrottledMediaDownloadWorker;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export interface CreateAppOverrides {
+  connectionConfig?: Partial<WhatsAppConnectionConfig>;
+  downloadFn?: DownloadBytesFn;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  printQr?: boolean;
+}
+
+export async function createPassiveGathererApp(
+  config: AppConfig,
+  overrides: CreateAppOverrides = {}
+): Promise<PassiveGathererApp> {
+  const logger: Logger = pino({ level: config.logLevel, base: { mod: 'app' } });
+  const db = await createDbClient({ url: config.dbUrl });
+  const migrationResult = await runMigrations(db);
+  logger.info(
+    { applied: migrationResult.applied, skipped: migrationResult.skipped },
+    'Database migrations ready'
+  );
+
+  const store = new GathererStore(db);
+  const storage = new RawMediaStorage(config.mediaDir);
+  const statusBuffer = new EphemeralStatusBuffer({
+    ttlHours: config.statusBuffer.ttlHours,
+    maxItems: config.statusBuffer.maxItems,
+  });
+
+  const connection = new WhatsAppConnection({
+    authStateDir: config.waAuthStateDir,
+    pairingMode: config.waPairingMode,
+    pairingPhone: config.waPairingPhone,
+    syncFullHistory: config.sync.fullHistory,
+    reconnectBaseDelayMs: config.reconnect.baseDelayMs,
+    reconnectMaxDelayMs: config.reconnect.maxDelayMs,
+    maxRetries: config.reconnect.maxRetries,
+    logLevel: config.logLevel,
+    ...overrides.connectionConfig,
+  });
+
+  const normalizer = createWhatsAppNormalizer();
+  const downloader = new BaileysMediaDownloader({
+    getSocket: () => connection.getSocket(),
+    defaultTimeoutMs: config.media.downloadTimeoutMs,
+    defaultMaxBytes: config.media.maxBytes,
+    logLevel: config.logLevel,
+    downloadFn: overrides.downloadFn,
+  });
+
+  const handler = new GathererEventHandler({
+    source: connection,
+    normalizer,
+    store,
+    statusBuffer,
+    limits: {
+      maxMediaBytes: config.media.maxBytes,
+      maxVideoBytes: config.media.maxVideoBytes,
+    },
+    captureHistoryMessages: config.sync.captureHistoryMessages,
+    logLevel: config.logLevel,
+  });
+  handler.bind();
+
+  const downloadWorker = new ThrottledMediaDownloadWorker({
+    store,
+    storage,
+    downloader,
+    config: {
+      pollIntervalMs: config.queue.pollIntervalMs,
+      maxAttempts: config.queue.maxAttempts,
+      downloadTimeoutMs: config.media.downloadTimeoutMs,
+      maxMediaBytes: config.media.maxBytes,
+      maxVideoBytes: config.media.maxVideoBytes,
+      normal: config.queue.normal,
+      accelerate: config.queue.accelerate,
+      logLevel: config.logLevel,
+    },
+    sleep: overrides.sleep,
+  });
+
+  if (overrides.printQr !== false) {
+    connection.on('qr', (qr: string) => {
+      if (config.waPairingMode === 'qr') {
+        console.log('\n=== SCAN QR CODE WHATSAPP (Perangkat Tertaut) ===');
+        qrcode.generate(qr, { small: true });
+        console.log(`QR also saved in ${config.waAuthStateDir}/PAIRING_QR.txt\n`);
+      }
+    });
+    connection.on('pairing_code', (code: string) => {
+      console.log(`\n=== WA PAIRING CODE: ${code} ===\n`);
+    });
+  }
+
+  connection.on('connected', () => {
+    logger.info(
+      {
+        mode: config.sync.fullHistory || config.sync.captureHistoryMessages ? 'HISTORY_SYNC' : 'LIVE_ONLY',
+        authDir: config.waAuthStateDir,
+        mediaDir: config.mediaDir,
+      },
+      'WhatsApp passive gatherer connected'
+    );
+  });
+
+  connection.on('logged_out', () => {
+    logger.error('WhatsApp session logged out. Delete auth_state and re-pair manually.');
+  });
+
+  return {
+    config,
+    db,
+    store,
+    statusBuffer,
+    connection,
+    handler,
+    downloadWorker,
+    async start() {
+      await downloadWorker.start();
+      await connection.connect();
+    },
+    async stop() {
+      await downloadWorker.stop();
+      await handler.flush();
+      await connection.disconnect();
+      db.close();
+    },
+  };
+}
+
+const isMain =
+  Boolean(process.argv[1]) &&
+  (process.argv[1]!.endsWith('index.ts') || process.argv[1]!.endsWith('index.js'));
+
+if (isMain) {
+  loadDotEnv();
+  const config = parseConfig();
+  createPassiveGathererApp(config)
+    .then(async (app) => {
+      const shutdown = async (signal: string) => {
+        console.log(`\n[waprib] Received ${signal}, shutting down cleanly...`);
+        await app.stop();
+        process.exit(0);
+      };
+      process.on('SIGINT', () => void shutdown('SIGINT'));
+      process.on('SIGTERM', () => void shutdown('SIGTERM'));
+      await app.start();
+    })
+    .catch((err) => {
+      console.error('[waprib] Fatal startup error:', err);
+      process.exit(1);
+    });
+}

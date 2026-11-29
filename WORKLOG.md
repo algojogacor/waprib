@@ -163,6 +163,24 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> 9 files, 23/23 tests passed
 
+---
+
+## [2026-11-30] Milestone 10: App Entrypoint, Inspect CLI, PM2 Config & E2E Wiring
+
+### Completed
+- Implemented `src/index.ts` (`createPassiveGathererApp` + CLI main bootstrap) wiring DB migrations, `GathererStore`, `RawMediaStorage`, `EphemeralStatusBuffer`, `WhatsAppConnection`, `BaileysMediaDownloader`, `GathererEventHandler`, `ThrottledMediaDownloadWorker`, QR/pairing code display, and `SIGINT`/`SIGTERM` shutdown.
+- Implemented `src/cli/inspect.ts` for read-only stats/recent messages inspection plus manual `accelerate <minutes> | off` runtime flag control.
+- Added `ecosystem.config.cjs` configured for `forfh` VM (`exec_mode: 'fork'`, `instances: 1`, `--max-old-space-size=140`, `max_memory_restart: '160M'`).
+- Added `tests/app-wiring.test.ts` verifying end-to-end passive message/image/`status@broadcast` routing, queued raw media download, and zero outbound socket calls (`sendMessage`/`readMessages`/`sendPresenceUpdate`).
+- Verified zero cross-layer seam leaks (`src/whatsapp/` has no DB/gatherer imports; `src/gatherer/` & `src/db/` have no Baileys imports) and verified `package-lock.json` resolves exclusively to official `@whiskeysockets/baileys@7.0.0-rc14`.
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run build` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 10 files, 24/24 tests passed
+
+
 
 
 
