@@ -282,3 +282,10 @@ Chronological engineering log recording completed milestones, architectural deci
 - Defined transport-agnostic `DaemonIpcPort` and `IpcRemoteError` in `src/ipc/protocol.ts`.
 - Implemented `DaemonIpcServer` (`src/ipc/server.ts`) and `DaemonIpcClient` (`src/ipc/client.ts`) over local Unix Domain Socket (`data/waprib.sock`, `0o600` on Linux, probing stale sockets cleanly and unlinking on shutdown) / Windows Named Pipe, with zero listening TCP ports.
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (15 files, 37/37 tests passing); zero MCP SDK or Baileys imports in `src/ipc/`.
+
+## [2026-11-30] Phase 2 Module 6: MCP SDK v2 Server, 3 MB Hybrid Staging & Audit Logging (`src/mcp/`)
+
+- Implemented `MediaStageService` (`src/mcp/media-stage.ts`) enforcing a strict **3 MB (`3,145,728` bytes)** hybrid threshold (`<= 3 MB` inline `ImageContent` / `EmbeddedResource`; `> 3 MB` stream-hashed & OS-copied to `data/staged/` with `scp` guide) behind a FIFO async mutex (`maxObservedConcurrency === 1`).
+- Implemented `runWithToolAudit` (`src/mcp/audit-helper.ts`) recording redacted args (`confirmation_token` -> `[REDACTED]`) and latency into `tool_audit_logs`.
+- Implemented 10 read-only tools (`src/mcp/tools/read-tools.ts`), 4 strict two-step action gate tools (`src/mcp/tools/action-tools.ts`), and MCP SDK v2 stdio entrypoint (`src/mcp/server.ts`).
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (16 files, 39/39 tests passing); zero stdout writes or Baileys socket ownership inside `src/mcp/`.
