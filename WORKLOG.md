@@ -276,3 +276,9 @@ Chronological engineering log recording completed milestones, architectural deci
 - Implemented `src/actions/rate-limiter.ts` (`ActionRateLimiter`), `src/actions/path-sandbox.ts` (`resolveSafeOutboundPath`), `src/actions/schemas.ts`, `src/actions/gate.ts` (`ActionGate`), and `src/actions/service.ts` (`ActionService`).
 - Enforced strict Two-Step Confirmation (`prepare -> confirm` with `timingSafeEqual` token hash, immutable payload SHA-256, `read_only` / `draft_only` / `full` kill switch, pre-execution path re-verification, non-burning rate-limit handling, and atomic status media download to `data/staged/status/`).
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (14 files, 35/35 tests passing); zero Baileys/MCP/handler imports inside `src/actions/`.
+
+## [2026-11-30] Phase 2 Module 5: Unix Domain Socket / Named Pipe IPC (`src/ipc/`)
+
+- Defined transport-agnostic `DaemonIpcPort` and `IpcRemoteError` in `src/ipc/protocol.ts`.
+- Implemented `DaemonIpcServer` (`src/ipc/server.ts`) and `DaemonIpcClient` (`src/ipc/client.ts`) over local Unix Domain Socket (`data/waprib.sock`, `0o600` on Linux, probing stale sockets cleanly and unlinking on shutdown) / Windows Named Pipe, with zero listening TCP ports.
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (15 files, 37/37 tests passing); zero MCP SDK or Baileys imports in `src/ipc/`.
