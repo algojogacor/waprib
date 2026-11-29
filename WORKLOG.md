@@ -369,4 +369,16 @@ Chronological engineering log recording completed milestones, architectural deci
   - Observed RAM with `node --max-old-space-size=110` + `--max-old-space-size=64` across full write suite: daemon `93.17 MB` idle (`127.37 MB` startup peak) -> `106.80 MB` RSS final; MCP `75.23 MB` connect -> `63.34–65.50 MB` RSS active (`37.48–38.71 MB` private); combined active total `160.02–172.30 MB` RSS.
   - `.env` reverted to `WAPRIB_MCP_MODE=draft_only`; local daemon stopped.
 
+## [2026-11-30] Production Deploy to `forfh` & SSH Thin-Client MCP Verification
+
+- **PM2 Entrypoint Fix (`7674128`):** Fixed `isMainEntrypoint()` in `src/index.ts` (and tested in `tests/app-wiring.test.ts`) to match `process.env.pm_exec_path` alongside `process.argv[1]` so PM2 fork mode (`ProcessContainerFork.js`) executes the daemon cleanly (`17/17` files, `44/44` Vitest tests passing).
+- **Zero-Conflict Session Cutover (`auth_state/`):**
+  - Confirmed zero local node daemons running, transferred all `5,244` files in `auth_state/` over encrypted `scp` (`creds.json` SHA-256 verified identical, `chmod 700` dir / `chmod 600` files), archived local folder to `auth_state.migrated-to-forfh`, and isolated local `.env` `WA_AUTH_STATE_DIR=auth_state_local_isolated`.
+  - Started `waprib-gatherer` on `forfh` via `ecosystem.config.cjs` (`--max-old-space-size=110`, `max_memory_restart: 160M`, `WAPRIB_MCP_MODE=draft_only`, `WA_SYNC_FULL_HISTORY=false`, `WA_CAPTURE_HISTORY_MESSAGES=false`) and saved PM2 list; reconnected to WhatsApp (`LIVE_ONLY`) with zero QR/pairing prompt, listening strictly on UDS `data/waprib.sock` (`0o600`, zero TCP ports).
+- **Laptop -> `forfh` SSH MCP Verification & Linux RAM:**
+  - Configured `"waprib"` in local Antigravity `mcp_config.json` (`ssh -T -o BatchMode=yes forfh "cd /home/azureuser/waprib && exec node --max-old-space-size=64 dist/mcp/server.js"`).
+  - Verified read-only MCP over SSH (`mcpConnectMs: 2069 ms`, `14` tools, server instructions present): `waprib_get_status_overview` (`127 ms`), `waprib_list_chats` (`102 ms`), `waprib_resolve_contact` (`103 ms`), and `waprib_list_statuses` (`101 ms`) all succeeded cleanly with zero leftover remote MCP processes after disconnect.
+  - Observed actual Linux RAM on `forfh`: `waprib-gatherer` `129,824–129,908 KB` (~`126.9 MiB` RSS), active SSH MCP `85,092 KB` (~`83.1 MiB` RSS); `free -m` reports **`283 MiB` available** while both active and **`298 MiB` available** at standby (compared against `364 MiB` pre-deploy baseline).
+
+
 
