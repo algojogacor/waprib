@@ -304,3 +304,22 @@ Chronological engineering log recording completed milestones, architectural deci
 - Populated `McpServer(..., { instructions: WAPRIB_MCP_INSTRUCTIONS })` in `src/mcp/server.ts` so every connecting MCP client receives explicit operational workflow rules (prompt-injection defense, `waprib_resolve_contact` before acting, mandatory `waprib_prepare_action -> waprib_confirm_action`, `WAPRIB_MCP_MODE` kill-switch behavior, 3 MB hybrid media staging, and passive read semantics).
 - Updated `tests/mcp-server.test.ts` to assert `mcpClient.getInstructions()`.
 - Verified `npx tsc --noEmit`, `npm run build`, `npm run lint`, and `npm test` (17 files, 40/40 tests passing).
+
+## [2026-11-30] `forfh` RAM Audit & Real-World E2E Test Baseline
+
+### Actual `forfh` VM Snapshot (Read-Only SSH Audit)
+- **Physical RAM:** `892 MiB` total (`719 MiB` used, `69 MiB` free, `269 MiB` buff/cache, **`172 MiB` available**).
+- **Swap:** `/swapfile` `8 GiB` already active (`1,047 MiB` used, `7,144 MiB` free); `/` disk `38 GiB` free of `61 GiB`.
+- **Top Active Consumers:** Antigravity `language_server` + sidecar (`~111.2 MiB`), `wa-gateway` (`~84.8 MiB`), `flashpeak-bot` + `esbuild`/`tsx` (`~71.1 MiB`), `kontrakpaham` + `npm` (`~44.5 MiB`), `PM2` (`~39.1 MiB`), `forfh` + `npm` (`~36.2 MiB`), `verax-media` (`~31.3 MiB`), `fail2ban` (`~31.1 MiB`), `webhook` (`~27.0 MiB`), `flashpeak-media` (`~22.1 MiB`), OS/nginx/multipath/WALinuxAgent.
+
+### Real-World Local E2E Test Baseline (Two-Step `prepare -> confirm` on Real Group Target)
+- **Actions Verified (`10/10` PREPARED + EXECUTED, `25/25` `tool_audit_logs` OK):**
+  - Read: `get_status_overview` (`23 ms`), `resolve_contact` (`9 ms`), `get_group_info` live (`401 ms`, 8 members).
+  - Outbound (`confirmMs`): `send_presence` composing/paused (`7 ms` / `7 ms`), `send_text` (`1,059 ms`), `edit_message` (`337 ms`, verified `isEdited=true`), `send_text` reply/quote + typing (`1,164 ms`, verified `replyToKey`), `send_reaction` (`342 ms`), `send_media` PNG (`1,271 ms`, queued `PENDING_DOWNLOAD`), and `delete_message` x3 (`335–338 ms`, verified `isDeleted=true`).
+- **Observed Local RAM Footprint:**
+  - `dist/index.js` daemon: `93.89 MB` RSS idle (`98.30 MB` private, startup peak `127.86 MB`) -> `106.69 MB` after `send_media` -> `108.23 MB` RSS final (`112.20 MB` private).
+  - `dist/mcp/server.js` stdio: `88.47 MB` RSS initially (`78.73 MB` private) -> `74.18 MB` RSS final (`46.74 MB` private); loads duplicate `@libsql/client` (`~19 MB`) + `@modelcontextprotocol/server`/`zod` (`~24 MB` over bare Node `33.11 MB`).
+- **Observed Quirks Flagged (Not Patched Mid-Test):**
+  - `fromMe` group reaction stored `reactor_jid` as group JID rather than self JID (`normalizeReactionEvent` fallback when `participant` is omitted on `fromMe`).
+  - `get_group_info(refresh_from_wa=true)` does not persist fetched participants back into SQLite `group_participants`.
+  - `.env` reverted to `WAPRIB_MCP_MODE=draft_only` after testing.
