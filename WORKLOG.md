@@ -47,3 +47,19 @@ Chronological engineering log recording completed milestones, architectural deci
 - `npm run lint` -> exit 0
 - `npm test` -> `tests/config.test.ts` (4/4 passed)
 
+---
+
+## [2026-11-30] Milestone 2: SQLite Client, Migrations & Schema (`001_initial.sql`)
+
+### Completed
+- Added `migrations/001_initial.sql` with `_migrations`, `contacts`, `chats`, `group_participants`, `messages`, `media_assets`, `message_reactions`, `call_logs`, and `runtime_flags`.
+- Implemented `src/db/client.ts` (auto-creates local DB directory, enables `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`, `journal_mode = WAL`, `synchronous = NORMAL`).
+- Implemented `src/db/migrate.ts` (ordered idempotent SQL migrations + CLI entrypoint).
+- Added isolated `tests/db.test.ts` verifying idempotent migrations, WAL + foreign key PRAGMAs, and composite `UNIQUE(chat_jid, provider_message_key)` on both `messages` and `media_assets`.
+
+### Verification
+- `npx tsc --noEmit` -> exit 0
+- `npm run lint` -> exit 0
+- `npm test` -> 2 files, 6/6 tests passed (`tests/config.test.ts`, `tests/db.test.ts`)
+
+
