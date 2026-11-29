@@ -1,0 +1,30 @@
+# Runtime credentials & session state (NEVER commit)
+auth_state/
+auth_state*/
+*creds.json
+PAIRING_QR.txt
+PAIRING_CODE.txt
+last_qr.txt
+
+# Local databases, media dumps & runtime data (NEVER commit)
+data/
+*.sqlite
+*.sqlite*
+*.db
+*.db*
+
+# Environment secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+
+# Build, dependencies, test & logs
+node_modules/
+dist/
+coverage/
+logs/
+*.log
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
