@@ -244,3 +244,9 @@ Chronological engineering log recording completed milestones, architectural deci
   3. **Unix Domain Socket** IPC (`data/waprib.sock`, `0o600` on Linux; named pipe on Windows) between PM2 daemon and SSH MCP stdio process — zero TCP ports listening.
   4. Upgrade to `@modelcontextprotocol/server@2.4.0` + `zod ^4.2.0` first and re-verify the entire Phase 1 test suite before writing Phase 2 code.
 - Updated `AGENTS.md`, `PRD.md`, `FRD.md` (`FR-07`–`FR-13`), and `.gitignore` (`*.sock`).
+
+## [2026-11-30] Phase 2 — Dependency Upgrade (`@modelcontextprotocol/server@2.4.0`, `zod@4.6.7`)
+
+- Upgraded `zod` from `3.24.2` to `4.6.7`, installed `@modelcontextprotocol/server@2.4.0` (exact pin) and `@modelcontextprotocol/client@2.4.0` (devDependency for in-memory MCP integration tests).
+- Replaced deprecated `z.ZodIssueCode.custom` with `'custom'` in `src/config.ts`.
+- Verified full Phase 1 verification gate post-upgrade (`npx tsc --noEmit`, `npm run build`, `npm run lint`, `npm test`: 10 files, 24/24 tests passing).

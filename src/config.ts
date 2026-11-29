@@ -24,21 +24,21 @@ const throttleProfileSchema = z
   .superRefine((p, ctx) => {
     if (p.minBatch > p.maxBatch) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['minBatch'],
         message: 'minBatch must be <= maxBatch',
       });
     }
     if (p.minFileDelayMs > p.maxFileDelayMs) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['minFileDelayMs'],
         message: 'minFileDelayMs must be <= maxFileDelayMs',
       });
     }
     if (p.minBatchDelayMs > p.maxBatchDelayMs) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['minBatchDelayMs'],
         message: 'minBatchDelayMs must be <= maxBatchDelayMs',
       });
@@ -70,7 +70,7 @@ export const AppConfigSchema = z
       .superRefine((r, ctx) => {
         if (r.baseDelayMs > r.maxDelayMs) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: ['baseDelayMs'],
             message: 'reconnect.baseDelayMs must be <= maxDelayMs',
           });
@@ -99,7 +99,7 @@ export const AppConfigSchema = z
   .superRefine((cfg, ctx) => {
     if (cfg.waPairingMode === 'pairing_code' && cfg.waPairingPhone.length < 8) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['waPairingPhone'],
         message: 'WA_PAIRING_PHONE (min 8 digits) is required when WA_PAIRING_MODE=pairing_code',
       });
