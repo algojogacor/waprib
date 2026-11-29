@@ -263,3 +263,9 @@ Chronological engineering log recording completed milestones, architectural deci
 - Implemented `src/whatsapp/actions.ts` (`BaileysActions`) wrapping `@whiskeysockets/baileys@7.0.0-rc14`: quoted/mentioned/typing/markRead text & streaming media `{ url }` uploads (including VN `ptt`), forward, edit, delete for everyone, react, poll, group management, `chatModify`, block/unblock, `onWhatsApp`, profile bio/picture lookup, `status@broadcast` posting, and `fetchMessageHistory`.
 - Added `getByKey` lookup to `src/gatherer/status-buffer.ts` for on-demand status media staging.
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (12 files, 30/30 tests passing); `rg` seam check returned 0 cross-layer imports in `src/whatsapp/`.
+
+## [2026-11-30] Phase 2 Module 3: `ReadRepository` (`src/gatherer/read-repository.ts`)
+
+- Implemented `ReadRepository` for read-only MCP queries and ActionGate lookups: disambiguated `resolveContact` (saved name ranking + Indonesian `08xx` <-> `628xx` + `@lid` resolution), paginated `listChats`, chronological `readMessages` enriched with quote/edit/delete/reactions/media metadata, `searchMessages`, `getMediaAsset`, `getGroupInfo`, and `getChatLastMessages`.
+- Used indexed batch `IN (...)` lookups for contact & reaction resolution rather than `OR` multi-table joins.
+- Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (13 files, 32/32 tests passing).
