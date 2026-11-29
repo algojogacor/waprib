@@ -43,9 +43,9 @@ Build a lightweight, modular WhatsApp personal-account daemon ("home for the age
 
 ### Phase 2 — On-Demand MCP Bridge, Reader & Explicit Two-Step Actions *(Current Milestone)*
 - **Deployment & IPC Topology (`forfh` -> local AI agent):**
-  - PM2 daemon (`dist/index.js`, 1 instance, `--max-old-space-size=140`) remains the sole owner of `auth_state/`, the single Baileys socket, RAM `EphemeralStatusBuffer`, and passive SQLite event ingestion.
-  - Owner connects from local workstation via SSH (`ssh forfh "node .../dist/mcp/server.js"`) speaking MCP SDK v2 (`@modelcontextprotocol/server@2.4.0` + `zod ^4.2.0`) over stdio.
-  - Stdio MCP server reads SQLite directly for archived context and communicates with the running daemon over a local-only **Unix Domain Socket** (`data/waprib.sock`, `chmod 0o600` on Linux; named pipe on Windows; **zero listening TCP ports**).
+  - PM2 daemon (`dist/index.js`, 1 instance, `--max-old-space-size=110`) remains the sole owner of `auth_state/`, SQLite `@libsql/client`, the single Baileys socket, RAM `EphemeralStatusBuffer`, and passive SQLite event ingestion.
+  - Owner connects from local workstation via SSH (`ssh forfh "node --max-old-space-size=64 .../dist/mcp/server.js"`) speaking MCP SDK v2 (`@modelcontextprotocol/server@2.4.0` + `zod ^4.2.0`) over stdio with idle timeout auto-exit (`WAPRIB_MCP_IDLE_TIMEOUT_MS`, default `300000` ms).
+  - Stdio MCP server operates as a DB-free thin client (zero `@libsql/client` handles in MCP RAM), routing read queries, archive stats, tool audit logs, live WA queries, and confirmed actions over a local-only **Unix Domain Socket** (`data/waprib.sock`, `chmod 0o600` on Linux; named pipe on Windows; **zero listening TCP ports**).
 - **Read & Context MCP Tools (`readOnlyHint: true`):**
   - Disambiguated saved-contact/group/LID/phone name resolution (`waprib_resolve_contact`) so saved names map unambiguously to canonical JIDs.
   - Chat listing & message thread inspection (`waprib_list_chats`, `waprib_read_messages`, `waprib_search_messages`) with resolved sender names, reply/quote chains, edit/delete flags, aggregated reactions, media asset metadata, and message keys.

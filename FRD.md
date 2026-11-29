@@ -101,8 +101,8 @@ Verified against Baileys `7.0.0-rc14` source (`Socket/socket.ts`, `Socket/chats.
 
 ## 3. Phase 2 Functional & Technical Specification (`FR-07` – `FR-13`)
 
-### FR-07: Single-Socket Topology & Unix Domain Socket IPC (`src/ipc/`, `src/index.ts`, `src/mcp/server.ts`)
-1. **Sole Socket Owner:** Only the PM2 daemon (`dist/index.js`) opens `auth_state/` and calls `makeWASocket()`.
+### FR-07: Single-Socket Topology, Thin-Client MCP & Unix Domain Socket IPC (`src/ipc/`, `src/index.ts`, `src/mcp/server.ts`)
+1. **Sole Socket & SQLite Owner:** Only the PM2 daemon (`dist/index.js`, `--max-old-space-size=110`) opens `auth_state/`, calls `makeWASocket()`, and holds `@libsql/client`. The SSH-invoked MCP stdio process (`dist/mcp/server.js`, `--max-old-space-size=64`) is a DB-free thin client with configurable idle timeout (`WAPRIB_MCP_IDLE_TIMEOUT_MS`, default `300000` ms).
 2. **Local IPC Transport:**
    - Daemon exposes a local HTTP-over-socket server via Node's `node:http`:
      - Linux (`forfh`): Unix Domain Socket at `WA_IPC_SOCKET_PATH` (default `data/waprib.sock`) with file mode `0o600` (owner read/write only) and **zero listening TCP ports**.
@@ -110,11 +110,10 @@ Verified against Baileys `7.0.0-rc14` source (`Socket/socket.ts`, `Socket/chats.
    - On daemon startup, stale inactive Unix sockets are probed/unlinked safely; if another live daemon already responds on the socket, startup fails fast rather than colliding on `auth_state/`.
    - Graceful `SIGINT`/`SIGTERM` shutdown closes the IPC server and unlinks the Unix socket file.
 3. **IPC Endpoints (Internal Typed JSON Protocol):**
-   - `GET /health` -> connection state, mode (`LIVE_ONLY`/`HISTORY_SYNC`), queue status, uptime.
-   - `GET /statuses` -> list buffered `status@broadcast` items from RAM `EphemeralStatusBuffer`.
-   - `POST /statuses/download` -> download media on-demand from a buffered status item into `data/staged/status/` using `BaileysMediaDownloader` (never writes status media to permanent `data/media/`).
-   - `POST /actions/query` -> read-only live Baileys queries (`onWhatsApp`, `fetchStatus`, `profilePictureUrl`, `groupMetadata`).
-   - `POST /actions/execute` -> executes an approved action payload on `WhatsAppActions` behind rate limiting (called exclusively by `ActionService` after `ActionGate` verification).
+   - `GET /health`, `GET /archive/stats`, `GET /statuses`, `GET /actions/pending` -> daemon connection health, SQLite counts, RAM `EphemeralStatusBuffer`, pending drafts.
+   - `POST /read/{resolve-contact,list-chats,messages,search-messages,media-asset,group-info}` & `POST /audit/tool` -> thin-client archived SQLite queries and `tool_audit_logs` persistence.
+   - `POST /query/{on-whatsapp,profile,group-metadata}` -> live Baileys queries (`group-metadata` also persists refreshed chat & `group_participants` rows into SQLite).
+   - `POST /actions/{prepare,confirm,cancel}` -> strict two-step draft/confirm/cancel workflow guarded by `ActionGate` and `ActionRateLimiter`.
 
 ### FR-08: Phase 2 Schema (`migrations/002_phase2_actions.sql`, `src/actions/audit-store.ts`)
 1. `pending_actions`:

@@ -8,7 +8,7 @@ module.exports = {
       cwd: '/home/azureuser/waprib',
       exec_mode: 'fork',
       instances: 1,
-      node_args: '--max-old-space-size=140',
+      node_args: '--max-old-space-size=110',
       max_memory_restart: '160M',
       exp_backoff_restart_delay: 2000,
       watch: false,

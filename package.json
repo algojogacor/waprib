@@ -9,8 +9,9 @@
   },
   "scripts": {
     "start": "tsx src/index.ts",
-    "mcp": "node dist/mcp/server.js",
-    "mcp:dev": "tsx src/mcp/server.ts",
+    "start:prod": "node --max-old-space-size=110 dist/index.js",
+    "mcp": "node --max-old-space-size=64 dist/mcp/server.js",
+    "mcp:dev": "node --max-old-space-size=64 --import tsx src/mcp/server.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
