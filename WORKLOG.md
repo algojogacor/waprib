@@ -197,3 +197,33 @@ Chronological engineering log recording completed milestones, architectural deci
   - Replaced `Browsers.ubuntu('Chrome')` with configurable `[browserName, browserPlatform, '1.0.0']`, defaulting to `['Desktop', 'Desktop', '1.0.0']` via `WA_BROWSER_NAME` and `WA_BROWSER_PLATFORM`.
   - Why: `@whiskeysockets/baileys` (`7.0.0-rc14`) derives `companion.os = browser[0]` and `companion.platformType = PlatformType.DESKTOP` from `browser[1] = 'Desktop'` only during initial pairing registration (`generateRegistrationNode`), so changing from `Google Chrome (Ubuntu)` to `Desktop` also requires clearing `auth_state/` and re-scanning the QR code.
 - **Verification:** `npx tsc --noEmit`, `npm run build`, `npm run lint`, and `npm test` (10 test files, 24 tests passing) all passed after updating `tests/config.test.ts` and `tests/whatsapp-connection.test.ts`.
+
+---
+
+## [2026-11-30] PHASE-1-COMPLETE: Full Verification Sign-Off & Phase 2 Handoff Marker
+
+**Milestone Marker:** `PHASE-1-COMPLETE / READY-FOR-PHASE-2`
+
+### End-to-End Verification Summary
+- **Static & Automated Suite:**
+  - `npx tsc --noEmit` -> exit 0
+  - `npm run build` (`tsc`) -> exit 0 (`dist/` builds cleanly)
+  - `npm run lint` (`eslint src tests`) -> exit 0
+  - `npm test` (`vitest run`) -> `10 passed (10)` test files, `24 passed (24)` tests
+- **Architecture, Passivity & Supply-Chain Audit:**
+  - Zero cross-layer seam violations across `src/whatsapp/`, `src/db/`, and `src/gatherer/`.
+  - Zero outbound/mutation calls (`sendMessage`, `readMessages`, `sendPresenceUpdate`, group mutations) in `src/`.
+  - Official `"@whiskeysockets/baileys": "7.0.0-rc14"` exact pin; zero third-party Baileys forks; zero OCR/STT extractors.
+  - Zero secrets/auth/DB/env files tracked in Git.
+- **Live Personal Account Verification (`Desktop` Linked-Device Session):**
+  - Re-paired local `auth_state/` using the `Desktop` identity (`WA_BROWSER_NAME=Desktop`, `WA_BROWSER_PLATFORM=Desktop`) and verified unattended reconnect without re-scanning QR (`creds.json` has `me.id` and `me.name` updated).
+  - Verified live event gathering into `data/wa.sqlite` (`2188` contacts, `368` chats, `15` messages captured across self-chat/DM/system events) and throttled `NORMAL` raw media downloads (`2` downloaded files in `data/media/`, `0` errors).
+  - Verified `npm run migrate` idempotency (`skipped=[001_initial.sql]`) and `npm run inspect -- accelerate 5` / `accelerate off` runtime flag toggling.
+
+### Phase 2 Handoff Checklist (`READY-FOR-PHASE-2`)
+1. **(Ops / Optional Before Coding Phase 2):** Push `main` to `origin`, deploy Phase 1 daemon to VM `forfh` under PM2 (`ecosystem.config.cjs`), and copy or re-pair `auth_state/` cleanly on `forfh` (never running local and VM sockets simultaneously on the same `auth_state`).
+2. **Phase 2 Scope (`src/mcp/`, `src/actions/`):**
+   - Implement MCP server tools (read/search threads with human-resolved names, ephemeral status buffer viewer, raw media file staging for AI multimodal inspection).
+   - Implement owner-commanded Baileys action tools (send text/media/quotes/mentions, explicit `readMessages` only upon takeover/reply, reactions/edits/deletes, group management, `fetchMessageHistory` backfill).
+   - Candidate `/swarm` partitioning: `src/mcp/` and `src/actions/` as separate worker modules adhering to `src/whatsapp/types.ts` seams.
+3. **Resume Marker for Next Session:** Start next session with `PHASE-1-COMPLETE -> Lanjut Phase 2` and inspect `AGENTS.md`, `PRD.md`, `FRD.md`, and `WORKLOG.md`.
