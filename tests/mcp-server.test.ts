@@ -323,6 +323,11 @@ describe('MCP Server, 3MB Hybrid MediaStageService & Concurrency Guard', () => {
       await mcpServer.close();
     });
 
+    const serverInstructions = mcpClient.getInstructions();
+    expect(serverInstructions).toContain('waprib_prepare_action');
+    expect(serverInstructions).toContain('waprib_confirm_action');
+    expect(serverInstructions).toContain('draft_only');
+
     const toolsList = await mcpClient.listTools();
     expect(toolsList.tools.map((t) => t.name)).toEqual(
       expect.arrayContaining([

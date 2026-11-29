@@ -298,3 +298,9 @@ Chronological engineering log recording completed milestones, architectural deci
 - Verified live compiled daemon (`dist/index.js`) <-> local IPC <-> compiled MCP stdio (`dist/mcp/server.js`) end-to-end (`CONNECTED`, `14` tools, inline `image/jpeg` staging, `draft_only` kill-switch enforcement, and clean draft cancellation).
 
 **Milestone Marker:** `PHASE-2-COMPLETE / READY-FOR-DEPLOY-AND-PHASE-3`
+
+## [2026-11-30] Phase 2 Enhancement: Server-Level MCP `instructions`
+
+- Populated `McpServer(..., { instructions: WAPRIB_MCP_INSTRUCTIONS })` in `src/mcp/server.ts` so every connecting MCP client receives explicit operational workflow rules (prompt-injection defense, `waprib_resolve_contact` before acting, mandatory `waprib_prepare_action -> waprib_confirm_action`, `WAPRIB_MCP_MODE` kill-switch behavior, 3 MB hybrid media staging, and passive read semantics).
+- Updated `tests/mcp-server.test.ts` to assert `mcpClient.getInstructions()`.
+- Verified `npx tsc --noEmit`, `npm run build`, `npm run lint`, and `npm test` (17 files, 40/40 tests passing).
