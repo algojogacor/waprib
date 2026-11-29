@@ -4,8 +4,13 @@
   "description": "Passive personal WhatsApp gatherer and raw-media archive for on-demand AI agents",
   "type": "module",
   "main": "dist/index.js",
+  "bin": {
+    "waprib-mcp": "dist/mcp/server.js"
+  },
   "scripts": {
     "start": "tsx src/index.ts",
+    "mcp": "node dist/mcp/server.js",
+    "mcp:dev": "tsx src/mcp/server.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

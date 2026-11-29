@@ -4,6 +4,7 @@ import { createClient, type Client } from '@libsql/client';
 
 export interface DbClientOptions {
   url: string;
+  busyTimeoutMs?: number;
 }
 
 /**
@@ -22,10 +23,11 @@ function ensureLocalDbDir(url: string): void {
  */
 export async function createDbClient(options: DbClientOptions): Promise<Client> {
   ensureLocalDbDir(options.url);
-  const db = createClient({ url: options.url });
+  const timeoutMs = options.busyTimeoutMs ?? 5000;
+  const db = createClient({ url: options.url, timeout: timeoutMs });
 
   await db.execute('PRAGMA foreign_keys = ON;');
-  await db.execute('PRAGMA busy_timeout = 5000;');
+  await db.execute(`PRAGMA busy_timeout = ${timeoutMs};`);
   if (options.url !== ':memory:' && !options.url.includes(':memory:')) {
     await db.execute('PRAGMA journal_mode = WAL;');
     await db.execute('PRAGMA synchronous = NORMAL;');

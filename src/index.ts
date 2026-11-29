@@ -1,14 +1,22 @@
+import fs from 'node:fs';
 import { pino, type Logger } from 'pino';
 import qrcode from 'qrcode-terminal';
 import type { Client } from '@libsql/client';
+import { ActionAuditStore } from './actions/audit-store.js';
+import { ActionGate } from './actions/gate.js';
+import { ActionRateLimiter } from './actions/rate-limiter.js';
+import { ActionService } from './actions/service.js';
 import { loadDotEnv, parseConfig, type AppConfig } from './config.js';
 import { createDbClient } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { ThrottledMediaDownloadWorker } from './gatherer/download-queue.js';
 import { GathererEventHandler } from './gatherer/handler.js';
 import { RawMediaStorage } from './gatherer/media-storage.js';
+import { ReadRepository } from './gatherer/read-repository.js';
 import { EphemeralStatusBuffer } from './gatherer/status-buffer.js';
 import { GathererStore } from './gatherer/store.js';
+import { DaemonIpcServer } from './ipc/server.js';
+import { BaileysActions } from './whatsapp/actions.js';
 import {
   WhatsAppConnection,
   type WhatsAppConnectionConfig,
@@ -23,6 +31,10 @@ export interface PassiveGathererApp {
   config: AppConfig;
   db: Client;
   store: GathererStore;
+  readRepo: ReadRepository;
+  auditStore: ActionAuditStore;
+  actionGate: ActionGate;
+  ipcServer: DaemonIpcServer;
   statusBuffer: EphemeralStatusBuffer;
   connection: WhatsAppConnection;
   handler: GathererEventHandler;
@@ -51,6 +63,8 @@ export async function createPassiveGathererApp(
   );
 
   const store = new GathererStore(db);
+  const readRepo = new ReadRepository(db);
+  const auditStore = new ActionAuditStore(db);
   const storage = new RawMediaStorage(config.mediaDir);
   const statusBuffer = new EphemeralStatusBuffer({
     ttlHours: config.statusBuffer.ttlHours,
@@ -139,19 +153,77 @@ export async function createPassiveGathererApp(
     logger.error('WhatsApp session logged out. Delete auth_state and re-pair manually.');
   });
 
+  const startedAtMs = Date.now();
+  const waActions = new BaileysActions({
+    getSocket: () => connection.getSocket(),
+  });
+  const actionService = new ActionService({
+    waActions,
+    mediaDownloader: downloader,
+    stageDir: config.mcp.stageDir,
+    maxStatusMediaBytes: config.media.maxVideoBytes,
+  });
+  const rateLimiter = new ActionRateLimiter({
+    minCooldownMs: config.actions.minCooldownMs,
+    maxPerMinute: config.actions.maxPerMinute,
+  });
+  const actionGate = new ActionGate({
+    auditStore,
+    readContext: readRepo,
+    statusBuffer,
+    rateLimiter,
+    allowedMediaDirs: [config.mcp.outboundMediaDir, config.mcp.stageDir],
+    getMode: () => config.mcp.mode,
+    confirmTtlSeconds: config.actions.confirmTtlSeconds,
+    dispatcher: (frozen) => actionService.dispatch(frozen),
+  });
+  const ipcServer = new DaemonIpcServer({
+    socketPath: config.ipc.socketPath,
+    getHealth: () => ({
+      connectionStatus: connection.getStatus(),
+      retryCount: connection.getRetryCount(),
+      syncMode:
+        config.sync.fullHistory || config.sync.captureHistoryMessages
+          ? 'HISTORY_SYNC'
+          : 'LIVE_ONLY',
+      mcpMode: config.mcp.mode,
+      pid: process.pid,
+      uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
+    }),
+    statusBuffer,
+    waActions,
+    actionGate,
+  });
+
+  let stopped = false;
+
   return {
     config,
     db,
     store,
+    readRepo,
+    auditStore,
+    actionGate,
+    ipcServer,
     statusBuffer,
     connection,
     handler,
     downloadWorker,
     async start() {
+      fs.mkdirSync(config.mcp.stageDir, { recursive: true });
+      fs.mkdirSync(config.mcp.outboundMediaDir, { recursive: true });
+      await ipcServer.start();
+      logger.info(
+        { socketPath: config.ipc.socketPath, mcpMode: config.mcp.mode },
+        'Daemon local IPC listening'
+      );
       await downloadWorker.start();
       await connection.connect();
     },
     async stop() {
+      if (stopped) return;
+      stopped = true;
+      await ipcServer.stop();
       await downloadWorker.stop();
       await handler.flush();
       await connection.disconnect();

@@ -289,3 +289,12 @@ Chronological engineering log recording completed milestones, architectural deci
 - Implemented `runWithToolAudit` (`src/mcp/audit-helper.ts`) recording redacted args (`confirmation_token` -> `[REDACTED]`) and latency into `tool_audit_logs`.
 - Implemented 10 read-only tools (`src/mcp/tools/read-tools.ts`), 4 strict two-step action gate tools (`src/mcp/tools/action-tools.ts`), and MCP SDK v2 stdio entrypoint (`src/mcp/server.ts`).
 - Verification: `npx tsc --noEmit`, `npm run lint`, and `npm test` (16 files, 39/39 tests passing); zero stdout writes or Baileys socket ownership inside `src/mcp/`.
+
+## [2026-11-30] Phase 2 Module 7: App Integration, Pool Timeout Fix & `PHASE-2-COMPLETE`
+
+- Wired `BaileysActions`, `ReadRepository`, `ActionAuditStore`, `ActionRateLimiter`, `ActionService`, `ActionGate`, and `DaemonIpcServer` into `src/index.ts` (keeping `src/gatherer/handler.ts` strictly isolated from `src/actions/`) with idempotent shutdown (`stop()`).
+- Fixed SQLite multi-connection pooling bug in `src/db/client.ts` by passing `timeout` directly to `@libsql/client`'s `createClient({ url, timeout })` so every pooled connection inherits `busy_timeout = 5000ms` instead of failing immediately with `SQLITE_BUSY_SNAPSHOT`.
+- Added `"mcp"`, `"mcp:dev"`, and `"bin": { "waprib-mcp": "dist/mcp/server.js" }` in `package.json`, updated `.env.example`, and added `tests/app-phase2-wiring.test.ts`.
+- Verified live compiled daemon (`dist/index.js`) <-> local IPC <-> compiled MCP stdio (`dist/mcp/server.js`) end-to-end (`CONNECTED`, `14` tools, inline `image/jpeg` staging, `draft_only` kill-switch enforcement, and clean draft cancellation).
+
+**Milestone Marker:** `PHASE-2-COMPLETE / READY-FOR-DEPLOY-AND-PHASE-3`
